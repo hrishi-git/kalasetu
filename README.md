@@ -7,35 +7,39 @@
 
 KalaSetu brings together *kala* (art) and *setu* (bridge). We're building a desktop client that lets artists and developers work in the same Git project, each using tools they know.
 
-**v0.4.1 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+**v0.4.2 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+
+## Recent projects
+
+The welcome screen shows the last five projects you opened on this computer, newest first. Each shortcut shows its project name and folder. Hover for the full path. In a project, choose **Recent projects** in the sidebar or click the project name to switch. Removing a shortcut leaves the project on disk.
 
 ## Workspace toolbar
 
-**Pull updates** brings in reviewed changes from your team. **Sync to server** sends your work after review. Both stay in the top toolbar on Changes, Files and History. Use **Check sync** to refresh counts without changing local files. In Files, switch between **Grid** and **List** beside the file count.
+**Pull updates** brings in reviewed changes from your team. **Upload changes** sends saved versions to the server after review. It does not download team changes. Both stay in the top toolbar on Changes, Files and History. Use **Check sync** to refresh counts without changing local files. In Files, switch between **Grid** and **List** beside the file count.
 
 Hover over a command to see its Git term. Turn on **Expert mode** in the sidebar to use Git labels directly. KalaSetu remembers this choice on this computer. Both modes have the same review steps.
 
 | Standard | Expert |
 | --- | --- |
 | Save version | Commit |
-| Sync to server | Push |
+| Upload changes | Push |
 | Pull updates | Pull |
 | Check sync | Fetch |
 | Join project | Clone |
-| Revert file | Restore file |
+| Undo edits or Undo deletion | Discard changes |
 | Compare versions | Merge |
 
-## Revert local changes
+## Undo local changes
 
-Choose **Revert file** in the preview, check files in Changes and choose **Revert selected**, or choose **Revert all** across all pages and searches. Review the exact paths before confirming. Counts include eligible files only. Revert restores tracked, unstaged edits and deletions from the latest local version. Staged, partially staged and new files stay untouched. This does not undo a commit or change the server.
+Choose **Undo edits** or **Undo deletion** in the preview, check files in Changes and choose **Undo selected edits**, or choose **Undo all edits** across all pages and searches. Review the exact paths before confirming. Counts include eligible files only. Undo restores tracked, unstaged edits and deletions from the latest local version. Staged, partially staged and new files stay untouched. This does not undo a commit or change the server.
 
 KalaSetu verifies a backup of every replaced edit before restoring the batch. Use **Backups** to recover an edit under a new name. Keep enough free space for local copies and avoid editing during restore.
 
-## Share all changes
+## Upload all changes
 
-Choose **Sync to server → Select all**. The count includes changes across every page, even deletions and files outside the current search. Ignored untracked files stay excluded. Uncheck anything you want to leave out.
+Choose **Upload changes → Select all**. The count includes changes across every page, even deletions and files outside the current search. Ignored untracked files stay excluded. Uncheck anything you want to leave out.
 
-Describe the changes, choose **Review files**, then **Save and review sync**. This creates a local version. Check the destination and all pending versions before clicking **Sync to server**. Canceling at the last screen leaves the local version intact. Earlier commits travel together with the new one, even if you uncheck a file that was already committed.
+Describe the changes, choose **Review files**, then **Save and review upload**. This creates a local version. Check the destination and all pending versions before clicking **Upload changes**. Canceling at the last screen leaves the local version intact. Earlier commits travel together with the new one, even if you uncheck a file that was already committed.
 
 ## Try the preview
 
@@ -53,7 +57,7 @@ To find a project online, choose **Browse Gitea and GitHub**. For GitHub, use yo
 - **Restore copy** saves a historical file under a new name. For deleted files, choose an earlier version containing the file.
 - **Check availability** queries the Git LFS server from a file preview. Reserve before editing and release after sharing. This requires a host with LFS locking support. Clients can ignore advisory locks.
 - **Auto-lock** is optional per checkout. KalaSetu requests reservations when it detects edits to supported tracked assets. Someone else may already be editing a file by then. After a verified share, it can release reservations it made if there are no newer edits. Manual reservations stay in place.
-- **Recent projects** stores six folder shortcuts locally. Removing a shortcut leaves the project intact. The app checks for changes every 12 seconds while visible.
+- **Refresh** checks for changes on demand. The app also checks for changes every 12 seconds while visible.
 - **Grid** and **List** switch the asset layout. Transfer percentages appear when Git reports them. Retry rechecks the project before another upload.
 
 ## Work with a team
@@ -61,7 +65,7 @@ To find a project online, choose **Browse Gitea and GitHub**. For GitHub, use yo
 1. **Join project** accepts a trusted GitHub, Gitea or other Git clone address over HTTPS or SSH. Choose an empty destination folder. Set up your Git credentials or SSH key beforehand. Keep passwords and tokens out of the URL.
 2. **Enable large files** configures Git LFS for this checkout after review. Install Git LFS first and check that your host supports it. Save the resulting `.gitattributes` to share the rules with teammates.
 3. In **Changes**, check the files you want, choose **Save version**, describe the change and review the list. Confirm to create a local commit. Your Git name and email must be configured.
-4. **Sync to server** lists the destination and every saved version pending on this branch. Earlier local commits go too. After confirmation, KalaSetu pushes to the same branch name on `origin` and checks the remote tip.
+4. **Upload changes** lists the destination and every saved version pending on this branch. Earlier local commits go too. After confirmation, KalaSetu pushes to the same branch name on `origin` and checks the remote tip.
 5. **Check sync** refreshes the incoming and outgoing counts from the server. Until then, counts can reflect the last check. **Pull updates** previews incoming versions. Save or move local changes first.
 6. If both sides have saved changes, choose **Compare versions**. For each competing edit, preview or export copies, then choose **Use my file** or **Use team file**. Each choice keeps the entire file. **Combine locally** creates a version with both histories. Review it before sharing. Complex conflicts may require help in Git.
 

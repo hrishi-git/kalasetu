@@ -291,7 +291,7 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
             return Err(if share {
                 "Get the team's updates before sharing."
             } else {
-                "Your saved versions are ahead. Choose Share to publish them."
+                "Your saved versions are ahead. Upload them when you’re ready."
             }
             .into());
         }
@@ -318,7 +318,7 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
     .collect();
     Ok(Review {
         title: if share {
-            "Share these versions?"
+            "Upload these versions?"
         } else {
             "Get these updates?"
         }

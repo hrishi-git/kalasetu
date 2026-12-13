@@ -148,19 +148,49 @@ async fn restore(project: State<'_, Project>, id: String, path: String) -> Resul
     Ok(true)
 }
 
+const RECENT_LIMIT: usize = 5;
+
+fn recent_projects(paths: Vec<String>, opened: Option<&str>) -> Vec<String> {
+    let mut result = Vec::new();
+    for path in opened.map(str::to_owned).into_iter().chain(paths) {
+        if !result.contains(&path) {
+            result.push(path);
+        }
+        if result.len() == RECENT_LIMIT {
+            break;
+        }
+    }
+    result
+}
+
+#[test]
+fn recent_projects_migrate_and_promote_without_duplicates() {
+    let old: Vec<String> = ["A", "B", "C", "D", "E", "F"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let five = recent_projects(old, None);
+    assert_eq!(five, ["A", "B", "C", "D", "E"]);
+    let promoted = recent_projects(five, Some("D"));
+    assert_eq!(promoted, ["D", "A", "B", "C", "E"]);
+    assert_eq!(
+        recent_projects(promoted, Some("G")),
+        ["G", "D", "A", "B", "C"]
+    );
+}
+
 fn read_recent(app: &tauri::AppHandle) -> Vec<String> {
-    app.path()
+    let paths = app
+        .path()
         .app_local_data_dir()
         .ok()
         .and_then(|p| std::fs::read(p.join("recent.json")).ok())
         .and_then(|data| serde_json::from_slice(&data).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    recent_projects(paths, None)
 }
 fn remember(app: &tauri::AppHandle, root: &str) {
-    let mut paths = read_recent(app);
-    paths.retain(|s| s != root);
-    paths.insert(0, root.into());
-    paths.truncate(6);
+    let paths = recent_projects(read_recent(app), Some(root));
     write_recent(app, &paths);
 }
 fn write_recent(app: &tauri::AppHandle, paths: &[String]) {

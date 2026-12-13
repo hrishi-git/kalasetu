@@ -57,7 +57,7 @@ fn inspect(root: &Path, s: &Snapshot, paths: &[String]) -> Result<Vec<Option<Str
             let f = &s.files[i];
             if f.staged || !regular.contains(p.as_str()) || !unique.insert(p) {
                 return Err(
-                    "Only unstaged edits and deletions of tracked regular files can be reverted."
+                    "Only unstaged edits and deletions of tracked regular files can be undone."
                         .into(),
                 );
             }
@@ -66,7 +66,7 @@ fn inspect(root: &Path, s: &Snapshot, paths: &[String]) -> Result<Vec<Option<Str
             for part in Path::new(p).components() {
                 dir.push(part);
                 if dir.is_symlink() {
-                    return Err("Cannot revert through a link.".into());
+                    return Err("Cannot undo edits through a link.".into());
                 }
             }
             match f.status.as_str() {
@@ -79,16 +79,37 @@ fn inspect(root: &Path, s: &Snapshot, paths: &[String]) -> Result<Vec<Option<Str
 }
 pub(super) fn review(root: &Path, s: &Snapshot, req: Request) -> Result<Review> {
     if req.paths.is_empty() {
-        return Err("Choose files to revert.".into());
+        return Err("Choose changes to undo.".into());
     }
     let hashes = inspect(root, s, &req.paths)?;
     let copies = hashes.iter().flatten().count();
     let deleted = hashes.len() - copies;
+    let target = if hashes.len() == 1 {
+        "this file".to_owned()
+    } else {
+        format!("{} files", hashes.len())
+    };
+    let mut detail = Vec::new();
+    if copies > 0 {
+        detail.push("KalaSetu will copy your edits to Backups before replacing the modified files with their last locally saved versions.".into());
+    }
+    if deleted > 0 {
+        detail.push(format!(
+            "KalaSetu will bring back {deleted} deleted {} from the last local version.",
+            if deleted == 1 { "file" } else { "files" }
+        ));
+    }
+    detail.push(
+        "Only the files below will change. Your saved versions and the server stay untouched."
+            .into(),
+    );
     Ok(Review {
-        title: format!("Revert {} to the last local version?", if hashes.len()==1 {"this file".into()} else {format!("{} files",hashes.len())}),
-        detail: format!("Modified files to copy to Backups before reverting: {copies}. Deleted files to bring back: {deleted}. Only the paths below will change. Saved versions and the server stay untouched."),
-        items:req.paths.clone(), paths:req.paths.clone(),
-        fingerprint:serde_json::to_string(&hashes).map_err(|e|e.to_string())?, request:req
+        title: format!("Undo local changes to {target}?"),
+        detail: detail.join(" "),
+        items: req.paths.clone(),
+        paths: req.paths.clone(),
+        fingerprint: serde_json::to_string(&hashes).map_err(|e| e.to_string())?,
+        request: req,
     })
 }
 fn backup(root: &Path, path: &str, expected: &str) -> Result<()> {
@@ -156,7 +177,7 @@ pub(super) fn discard(root: &Path, review: &Review) -> Result<String> {
     .map_err(|e| {
         format!("Check Changes and Backups. Git may have restored only some files. {e}")
     })?;
-    Ok("Reverted to the last local version. Any replaced edits are in Backups.".into())
+    Ok("Local changes undone. Any replaced edits are in Backups.".into())
 }
 pub fn list(root: &Path) -> Result<Vec<Backup>> {
     let dir = folder(root)?;

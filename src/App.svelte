@@ -28,6 +28,7 @@
     Users,
     Undo,
   } from "@lucide/svelte";
+  import RecentProjects from "./RecentProjects.svelte";
   import Preview from "./Preview.svelte";
   import Accounts from "./Accounts.svelte";
   import Studio from "./Studio.svelte";
@@ -95,7 +96,7 @@
     update: "Pull",
     lfs: "Set up Git LFS",
     join: "Clone",
-    discard: "Restore",
+    discard: "Discard changes",
   };
   const tips = {
     save: "Git commit · Save selected changes locally",
@@ -103,23 +104,39 @@
     update: "Git pull --ff-only · Review incoming commits before updating",
     lfs: "Git LFS install and track · Configure large files",
     join: "Git clone · Download a working copy",
-    discard: "Git restore · Restore working files from HEAD after backup",
+    discard:
+      "Git restore --worktree --source=HEAD · Discard local changes after backup",
   };
   $: labels = expert
     ? gitLabels
     : {
         save: "Save version",
-        share: "Sync to server",
+        share: "Upload changes",
         update: "Pull updates",
         lfs: "Enable large files",
         join: "Join project",
-        discard: "Revert",
+        discard: "Undo changes",
       };
   let modal: HTMLDialogElement;
   let action: Action = "save";
   let review: { title: string; detail: string; items: string[] } | null = null;
   let picked: string[] = [];
   let recent: string[] = [];
+  let switcher: HTMLDialogElement;
+  async function loadRecent() {
+    recent = await invoke<string[]>("recent");
+  }
+  async function forgetRecent(root: string) {
+    try {
+      recent = await invoke<string[]>("forget", { root });
+    } catch (e) {
+      error = String(e);
+    }
+  }
+  function openRecent(root = "") {
+    switcher.close();
+    scan(true, root);
+  }
   let grid = true,
     sharing = false,
     saved = false,
@@ -147,9 +164,7 @@
     return c;
   }
   onMount(() => {
-    invoke<string[]>("recent")
-      .then((paths) => (recent = paths))
-      .catch(() => {});
+    loadRecent().catch(() => {});
     const timer = setInterval(() => {
       if (project && !document.hidden && !assetBusy && !error)
         scan(false, "", true);
@@ -247,6 +262,7 @@
         });
         if (!result) return;
         project = result;
+        await loadRecent().catch(() => {});
         lockPath = "";
         generation++;
         url = "";
@@ -343,6 +359,7 @@
           picked = [];
         project = result;
         if (open) {
+          await loadRecent().catch(() => {});
           lockPath = "";
           message = notice = "";
           picked = [];
@@ -428,12 +445,12 @@
     {selecting
       ? expert
         ? "Commit changes before push"
-        : "Choose files to sync"
+        : "Choose files to upload"
       : (review && expert ? gitLabels[action] + " · " : "") +
         (review?.title ?? labels[action])}
   </h2>
   {#if saved}<p class="saved">
-      Saved on this computer. Sharing still needs confirmation.
+      Saved on this computer. Confirm before uploading.
     </p>{/if}
   {#if busy}
     <p role="status">
@@ -521,7 +538,7 @@
       <p>
         {picked.length} selected · {expert
           ? "Commit locally first. Push when ready."
-          : "Save locally first. Sync when you’re ready."}
+          : "Save locally first. Upload when you’re ready."}
       </p>
       <input
         class="field"
@@ -557,7 +574,7 @@
           >{sharing && action === "save"
             ? expert
               ? "Commit and review push"
-              : "Save and review sync"
+              : "Save and review upload"
             : labels[action]}</button
         >
       {:else if action === "join"}<button
@@ -585,64 +602,73 @@
   </div>
 {/if}
 
+<dialog bind:this={switcher} aria-labelledby="recent-heading">
+  <h2 id="recent-heading">Recent projects</h2>
+  <RecentProjects
+    paths={recent}
+    current={project?.root}
+    disabled={busy || !!assetBusy}
+    open={openRecent}
+    forget={forgetRecent}
+  />
+  <div class="actions">
+    <button on:click={() => switcher.close()}>Cancel</button>
+    <button class="primary" on:click={() => openRecent()}
+      ><FolderOpen size={17} />Open another folder</button
+    >
+  </div>
+</dialog>
+
 {#if !project}
-  <main class="welcome">
+  <main class="welcome" class:returning={recent.length > 0}>
     <div class="intro">
       <div class="wordmark"><img src={logo} alt="" />KalaSetu</div>
       <section>
-        <div class="eyebrow">VERSION CONTROL FOR ARTISTS</div>
-        <h1>Your work,<br />version by <em>version.</em></h1>
-        <p>
-          See what changed, preview your artwork and explore your project’s
-          history in one place.
-        </p>
-        <button class="primary" disabled={busy} on:click={() => scan(true)}
-          ><FolderOpen size={20} />{busy
-            ? "Opening…"
-            : "Open project"}<ArrowRight size={19} /></button
-        >
-        <small>Drop a trusted Git folder here or press <kbd>Ctrl O</kbd></small>
-        <button
-          class="secondary browse"
-          disabled={busy}
-          on:click={() => accounts.open()}
-          ><Users size={18} />Browse Gitea and GitHub</button
-        >
-        <button
-          class="join"
-          disabled={busy}
-          title={tips.join}
-          on:click={() => start("join")}
-          ><FolderDown size={18} />{expert
-            ? "Clone from URL"
-            : "Join project from a link"}</button
-        >
         {#if recent.length}
-          <div class="recent">
-            <div class="eyebrow">RECENT PROJECTS</div>
-            {#each recent as root}<div class="recentitem">
-                <button
-                  title={root}
-                  disabled={busy}
-                  on:click={() => scan(true, root)}
-                  ><Clock3 size={15} /><strong>{basename(root)}</strong><small
-                    >{root}</small
-                  ></button
-                ><button
-                  class="forget"
-                  title="Remove from recent projects"
-                  aria-label={"Forget " + root}
-                  on:click={async () =>
-                    (recent = await invoke<string[]>("forget", { root }))}
-                  ><X size={15} /></button
-                >
-              </div>{/each}
-          </div>
+          <h1>Recent projects</h1>
+          <RecentProjects
+            paths={recent}
+            disabled={busy}
+            open={openRecent}
+            forget={forgetRecent}
+          />
+        {:else}
+          <div class="eyebrow">VERSION CONTROL FOR ARTISTS</div>
+          <h1>Your work,<br />version by <em>version.</em></h1>
+          <p>
+            See what changed, preview your artwork and explore your project’s
+            history in one place.
+          </p>
         {/if}
+        <div class="open-actions">
+          <button class="primary" disabled={busy} on:click={() => scan(true)}
+            ><FolderOpen size={20} />{busy
+              ? "Opening…"
+              : "Open project"}<ArrowRight size={19} /></button
+          >
+          <small
+            >Drop a trusted Git folder here or press <kbd>Ctrl O</kbd></small
+          >
+          <button
+            class="secondary browse"
+            disabled={busy}
+            on:click={() => accounts.open()}
+            ><Users size={18} />Browse Gitea and GitHub</button
+          >
+          <button
+            class="join"
+            disabled={busy}
+            title={tips.join}
+            on:click={() => start("join")}
+            ><FolderDown size={18} />{expert
+              ? "Clone from URL"
+              : "Join project from a link"}</button
+          >
+        </div>
       </section>
       <footer>
         <img class="brand" src={brand} alt="TPlusPlus Interactive" /><span
-          >v0.4.1 · Desktop preview</span
+          >v0.4.2 · Desktop preview</span
         >
       </footer>
     </div>
@@ -659,8 +685,8 @@
       <button
         class="project"
         title={project.root + " · Switch project"}
-        on:click={() => scan(true)}
-        disabled={busy}
+        on:click={() => switcher.showModal()}
+        disabled={busy || !!assetBusy}
       >
         <FolderGit2 size={20} /><span>{project.name}</span><FolderOpen
           size={15}
@@ -669,6 +695,12 @@
       <div class="branch">
         <GitBranch size={15} /><span>{project.branch}</span>
       </div>
+      <button
+        class="tab recent-link"
+        disabled={busy || !!assetBusy}
+        on:click={() => switcher.showModal()}
+        ><Clock3 size={18} />Recent projects</button
+      >
       <div class="eyebrow">WORKSPACE</div>
       {#each tabs as item}
         <button
@@ -841,14 +873,16 @@
                     disabled={busy || !!assetBusy || !revertSelected}
                     title={tips.discard + " · Checked files only"}
                     on:click={() => revert(selectedChanges)}
-                    ><Undo size={14} />{labels.discard} selected ({revertSelected})</button
+                    ><Undo size={14} />{expert
+                      ? "Discard selected"
+                      : "Undo selected edits"} ({revertSelected})</button
                   >
                   <button
                     disabled={busy || !!assetBusy || !revertAll}
                     title={tips.discard +
                       " · All eligible changes across pages and searches"}
                     on:click={() => revert(changes)}
-                    >{labels.discard} all ({revertAll})</button
+                    >{expert ? "Discard all" : "Undo all edits"} ({revertAll})</button
                   >
                 </div>
               {/if}
@@ -965,7 +999,11 @@
                   disabled={busy || !!assetBusy}
                   title={tips.discard}
                   on:click={() => revert([current])}
-                  ><Undo size={16} />{labels.discard} file</button
+                  ><Undo size={16} />{expert
+                    ? "Discard changes"
+                    : current.status === "Deleted"
+                      ? "Undo deletion"
+                      : "Undo edits"}</button
                 >
               {/if}
               {#if !["Deleted", "New", "Conflict"].includes(current.status)}

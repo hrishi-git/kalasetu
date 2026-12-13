@@ -229,7 +229,7 @@
   {#if divergence || state?.pending || warning || detail}
     <div class="info" role="status">
       <span
-        >{state?.pending ? "Share unverified. " : ""}{divergence
+        >{state?.pending ? "Upload unverified. " : ""}{divergence
           ? "You and the team both saved changes. "
           : ""}{warning}
         {detail}</span
@@ -263,7 +263,7 @@
       ? "Combine versions"
       : view === "locks"
         ? "Automatic reservations"
-        : "Recover reverted edits"}
+        : "Recover previous edits"}
   </h2>
   {#if working}
     <p>Checking files…</p>
@@ -295,12 +295,12 @@
             >Recover copy</button
           >
         </div>
-      {:else}<p>No reverted edits yet.</p>{/each}
+      {:else}<p>No backup copies yet.</p>{/each}
     </div>
   {:else if plan}
     <p>
-      Both originals stay in History. Only your local project changes. Share the
-      combined version when ready.
+      Both originals stay in History. Only your local project changes. Upload
+      the combined version when ready.
     </p>
     <details>
       <summary

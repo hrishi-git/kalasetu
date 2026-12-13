@@ -574,34 +574,61 @@ dialog .savebar {
   overflow-y: auto;
   gap: 20px;
 }
-.recent {
-  margin-top: 14px;
-  max-height: 135px;
-  overflow: auto;
+.returning .intro {
+  padding: 4vh 4vw 4vh 5vw;
+  gap: 14px;
 }
-.recent button {
-  width: 100%;
-  min-width: 0;
+.returning h1 {
+  font-size: clamp(30px, 3.2vw, 48px);
+  letter-spacing: -1.5px;
+  margin: 0 0 18px;
 }
-.recentitem {
+.returning .open-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 6px 12px;
+  margin-top: 20px;
 }
-.recent .forget {
-  width: auto;
+.returning .open-actions button {
+  margin: 0;
+  gap: 8px;
+  padding: 11px 13px;
+  font-size: 14px;
 }
-.recent strong,
-.recent small {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.returning .open-actions .primary svg:last-child {
+  display: none;
 }
-.recent strong {
-  max-width: 48%;
-  flex-shrink: 0;
+.returning .open-actions small {
+  flex: 1;
+  min-width: 155px;
 }
-.recent .eyebrow {
-  margin-bottom: 6px;
+.returning .open-actions .join {
+  padding-inline: 4px;
+}
+.workspace aside .recent-link {
+  color: #dddde5;
+  margin-top: 6px;
+}
+.workspace aside .recent-link + .eyebrow {
+  margin-top: 16px;
+}
+@media (max-height: 740px) {
+  .returning .intro {
+    padding-block: 18px;
+    gap: 9px;
+  }
+  .returning h1 {
+    font-size: 29px;
+    margin-bottom: 10px;
+  }
+  .returning .open-actions {
+    margin-top: 12px;
+  }
+  .returning .open-actions button {
+    padding: 8px;
+    font-size: 13px;
+  }
 }
 .gallery {
   display: grid;

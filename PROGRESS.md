@@ -1,5 +1,12 @@
 # KalaSetu progress
 
+## 2026-12-13 · v0.4.2 Windows preview
+
+- Standard mode uses Upload changes, Undo edits and Undo deletion. Expert mode uses Push and Discard changes. The review, backup and upload safeguards remain in place.
+- The welcome screen and sidebar switcher show up to five recent local folders, newest first. Opening a folder again moves it to the top. The switcher marks the current project and offers a folder picker.
+- Passed the frontend check and all 18 default Rust tests. Built the Windows executable and unsigned MSI. Verified the welcome screen, reopening a disposable project, current-project marker and both sets of labels in the desktop app. The desktop profile had one recent shortcut. Automated coverage checks ordering, promotion and the five-item limit with older six-item data.
+- Next manual test on a clean Windows profile: open six disposable checkouts including two with the same folder name. Restart, check that only the latest five appear with distinct paths and switch to the fifth. Verify it moves to the top and removing another shortcut leaves its folder untouched.
+
 ## 2026-12-13 · v0.4.1 Windows preview
 
 - Pull updates and Sync to server are always in the project toolbar. Grid and List sit beside the file count in Files. The sidebar Expert mode switch remembers the preferred vocabulary locally. Standard controls have Git tooltips.
