@@ -1,6 +1,6 @@
 [package]
 name = "kalasetu"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 
 [features]
@@ -10,6 +10,7 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+serde_json = "1"
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 base64 = "0.22"

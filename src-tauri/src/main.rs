@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use tauri::State;
+use tauri::{ipc::Channel, Manager, State};
 
 #[derive(Default)]
 struct Project(
@@ -36,7 +36,7 @@ async fn worker<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'stati
 }
 
 #[tauri::command]
-async fn choose(project: State<'_, Project>) -> Result<Option<Snapshot>> {
+async fn choose(project: State<'_, Project>, app: tauri::AppHandle) -> Result<Option<Snapshot>> {
     let _lock = project.2.lock().await;
     let Some(folder) = rfd::AsyncFileDialog::new()
         .set_title("Open a trusted Git project")
@@ -46,13 +46,19 @@ async fn choose(project: State<'_, Project>) -> Result<Option<Snapshot>> {
         return Ok(None);
     };
     let snapshot = worker(move || repo::scan(folder.path())).await?;
+    remember(&app, &snapshot.root);
     project.1.lock().unwrap().take();
     *project.0.lock().unwrap() = Some(PathBuf::from(&snapshot.root));
     Ok(Some(snapshot))
 }
 
 #[tauri::command]
-async fn join(project: State<'_, Project>, url: String) -> Result<Option<Snapshot>> {
+async fn join(
+    project: State<'_, Project>,
+    app: tauri::AppHandle,
+    url: String,
+    progress: Channel<String>,
+) -> Result<Option<Snapshot>> {
     let _lock = project.2.lock().await;
     workflow::validate_url(&url)?;
     let Some(folder) = rfd::AsyncFileDialog::new()
@@ -62,24 +68,32 @@ async fn join(project: State<'_, Project>, url: String) -> Result<Option<Snapsho
     else {
         return Ok(None);
     };
-    let snapshot = worker(move || workflow::clone_project(folder.path(), &url)).await?;
+    let snapshot =
+        worker(move || repo::reporting(progress, || workflow::clone_project(folder.path(), &url)))
+            .await?;
+    remember(&app, &snapshot.root);
     project.1.lock().unwrap().take();
     *project.0.lock().unwrap() = Some(PathBuf::from(&snapshot.root));
     Ok(Some(snapshot))
 }
 
 #[tauri::command]
-async fn prepare(project: State<'_, Project>, request: Request) -> Result<Review> {
+async fn prepare(
+    project: State<'_, Project>,
+    request: Request,
+    progress: Channel<String>,
+) -> Result<Review> {
     let _lock = project.2.lock().await;
     let root = project.current()?;
     project.1.lock().unwrap().take();
-    let review = worker(move || workflow::prepare(&root, request)).await?;
+    let review =
+        worker(move || repo::reporting(progress, || workflow::prepare(&root, request))).await?;
     *project.1.lock().unwrap() = Some(review.clone());
     Ok(review)
 }
 
 #[tauri::command]
-async fn confirm(project: State<'_, Project>) -> Result<String> {
+async fn confirm(project: State<'_, Project>, progress: Channel<String>) -> Result<String> {
     let _lock = project.2.lock().await;
     let root = project.current()?;
     let review = project
@@ -88,7 +102,88 @@ async fn confirm(project: State<'_, Project>) -> Result<String> {
         .unwrap()
         .take()
         .ok_or("Review your changes first.")?;
-    worker(move || workflow::confirm(&root, review)).await
+    worker(move || repo::reporting(progress, || workflow::confirm(&root, review))).await
+}
+
+#[tauri::command]
+async fn reservation(
+    project: State<'_, Project>,
+    path: String,
+    action: String,
+) -> Result<Option<repo::assets::Reservation>> {
+    let _lock = project.2.lock().await;
+    let root = project.current()?;
+    worker(move || repo::assets::reserve(&root, &path, &action)).await
+}
+
+#[tauri::command]
+async fn restore(project: State<'_, Project>, id: String, path: String) -> Result<bool> {
+    let _lock = project.2.lock().await;
+    let root = project.current()?;
+    let name = Path::new(&path)
+        .file_name()
+        .ok_or("Choose a file.")?
+        .to_string_lossy();
+    let Some(dest) = rfd::AsyncFileDialog::new()
+        .set_title("Restore a copy under a new name")
+        .set_file_name(format!("restored-{name}"))
+        .save_file()
+        .await
+    else {
+        return Ok(false);
+    };
+    worker(move || repo::assets::restore(&root, &id, &path, dest.path())).await?;
+    Ok(true)
+}
+
+fn read_recent(app: &tauri::AppHandle) -> Vec<String> {
+    app.path()
+        .app_local_data_dir()
+        .ok()
+        .and_then(|p| std::fs::read(p.join("recent.json")).ok())
+        .and_then(|data| serde_json::from_slice(&data).ok())
+        .unwrap_or_default()
+}
+fn remember(app: &tauri::AppHandle, root: &str) {
+    let mut paths = read_recent(app);
+    paths.retain(|s| s != root);
+    paths.insert(0, root.into());
+    paths.truncate(6);
+    write_recent(app, &paths);
+}
+fn write_recent(app: &tauri::AppHandle, paths: &[String]) {
+    if let Ok(dir) = app.path().app_local_data_dir() {
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let _ = std::fs::write(dir.join("recent.json"), serde_json::to_vec(&paths).unwrap());
+        }
+    }
+}
+#[tauri::command]
+fn recent(app: tauri::AppHandle) -> Vec<String> {
+    read_recent(&app)
+}
+#[tauri::command]
+fn forget(app: tauri::AppHandle, root: String) -> Vec<String> {
+    let mut paths = read_recent(&app);
+    paths.retain(|p| p != &root);
+    write_recent(&app, &paths);
+    read_recent(&app)
+}
+#[tauri::command]
+async fn reopen(
+    project: State<'_, Project>,
+    app: tauri::AppHandle,
+    root: String,
+) -> Result<Snapshot> {
+    let _lock = project.2.lock().await;
+    if !read_recent(&app).contains(&root) {
+        return Err("Choose this folder again.".into());
+    }
+    let snapshot = worker(move || repo::scan(Path::new(&root))).await?;
+    remember(&app, &snapshot.root);
+    project.1.lock().unwrap().take();
+    *project.0.lock().unwrap() = Some(PathBuf::from(&snapshot.root));
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -124,7 +219,7 @@ fn decode(root: &Path, path: &str, small: bool) -> Result<String> {
     limits.max_alloc = Some(192 * 1024 * 1024);
     reader.limits(limits);
     let bitmap = reader.decode().map_err(|_| fail)?;
-    let size = if small { 96 } else { 1200 };
+    let size = if small { 256 } else { 1200 };
     let mut bytes = Cursor::new(Vec::new());
     bitmap
         .thumbnail(size, size)
@@ -146,7 +241,18 @@ fn main() {
     tauri::Builder::default()
         .manage(Project::default())
         .invoke_handler(tauri::generate_handler![
-            choose, join, prepare, confirm, refresh, revision, preview
+            choose,
+            join,
+            prepare,
+            confirm,
+            refresh,
+            revision,
+            preview,
+            reservation,
+            restore,
+            recent,
+            forget,
+            reopen
         ])
         .run(tauri::generate_context!())
         .expect("Unable to launch KalaSetu");

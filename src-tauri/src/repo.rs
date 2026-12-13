@@ -1,4 +1,5 @@
 use serde::Serialize;
+pub mod assets;
 pub mod workflow;
 use std::{
     collections::BTreeMap,
@@ -14,6 +15,8 @@ pub struct File {
     pub status: String,
     pub staged: bool,
     pub from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    modified: Option<u64>,
 }
 
 #[derive(Serialize, Debug)]
@@ -37,7 +40,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
     run(dir, args, None)
 }
 
-fn run(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String> {
+fn command(dir: &Path) -> Command {
     let mut cmd = Command::new("git");
     #[cfg(windows)]
     {
@@ -53,11 +56,7 @@ fn run(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String> {
     ] {
         cmd.env_remove(var);
     }
-    if let Some(path) = index {
-        cmd.env("GIT_INDEX_FILE", path);
-    }
-    let out = cmd
-        .current_dir(dir)
+    cmd.current_dir(dir)
         .stdin(Stdio::null())
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
@@ -68,12 +67,77 @@ fn run(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String> {
             "core.fsmonitor=false",
             "-c",
             "color.ui=false",
-        ])
-        .args(args)
-        .output()
-        .map_err(|_| {
-            "Cannot run Git. Check that Git is installed and the project folder is available."
-        })?;
+        ]);
+    cmd
+}
+
+thread_local! {
+    static PROGRESS: std::cell::RefCell<Option<tauri::ipc::Channel<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn reporting<T>(
+    channel: tauri::ipc::Channel<String>,
+    f: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            PROGRESS.with(|p| p.take());
+        }
+    }
+    let _clear = Clear;
+    PROGRESS.with(|p| p.replace(Some(channel)));
+    f()
+}
+
+fn transfer(
+    cmd: &mut Command,
+    channel: tauri::ipc::Channel<String>,
+) -> std::io::Result<std::process::Output> {
+    use std::io::{BufRead, BufReader};
+    let mut child = cmd
+        .env("GIT_PROGRESS_DELAY", "0")
+        .stderr(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let stream = child.stderr.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut errors = Vec::new();
+        for chunk in BufReader::new(stream)
+            .split(b'\r')
+            .map_while(std::result::Result::ok)
+        {
+            for line in chunk.split(|b| *b == b'\n') {
+                let line = String::from_utf8_lossy(line);
+                if line.contains('%') {
+                    let _ = channel.send(line.trim().to_owned());
+                } else if !line.is_empty() {
+                    errors.extend_from_slice(line.as_bytes());
+                    errors.push(b'\n');
+                }
+            }
+        }
+        errors
+    });
+    let mut out = child.wait_with_output()?;
+    out.stderr = reader.join().unwrap_or_default();
+    Ok(out)
+}
+
+fn run(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String> {
+    let mut cmd = command(dir);
+    if let Some(path) = index {
+        cmd.env("GIT_INDEX_FILE", path);
+    }
+    cmd.args(args);
+    let channel = PROGRESS.with(|p| p.borrow().clone());
+    let out = match channel {
+        Some(c) if args.contains(&"--progress") => transfer(&mut cmd, c),
+        _ => cmd.output(),
+    }
+    .map_err(|_| {
+        "Cannot run Git. Check that Git is installed and the project folder is available."
+    })?;
     if !out.status.success() {
         let msg = String::from_utf8_lossy(&out.stderr);
         return Err(if msg.contains("not a git repository") {
@@ -95,6 +159,7 @@ fn files(tracked: &str, changes: &str) -> Result<Vec<File>> {
             File {
                 path: path.into(),
                 status: "Unchanged".into(),
+                modified: None,
                 staged: false,
                 from: None,
             },
@@ -126,6 +191,7 @@ fn files(tracked: &str, changes: &str) -> Result<Vec<File>> {
             File {
                 path: path.into(),
                 status: status.into(),
+                modified: None,
                 staged: status != "Conflict" && !code.starts_with([' ', '?']),
                 from,
             },
@@ -172,6 +238,16 @@ pub fn scan(folder: &Path) -> Result<Snapshot> {
             });
         }
     }
+    let mut files = files(&tracked, &status)?;
+    for file in files.iter_mut().filter(|f| f.status != "Unchanged") {
+        file.modified = root
+            .join(&file.path)
+            .symlink_metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|t| t.as_micros() as u64);
+    }
     Ok(Snapshot {
         root: root.to_string_lossy().into(),
         name: root
@@ -184,7 +260,7 @@ pub fn scan(folder: &Path) -> Result<Snapshot> {
         } else {
             branch.trim().into()
         },
-        files: files(&tracked, &status)?,
+        files,
         history,
     })
 }

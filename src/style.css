@@ -542,6 +542,146 @@ h4 {
 .spin {
   animation: rotate 1s linear infinite;
 }
+.saved {
+  color: #94ebc4;
+}
+progress {
+  width: 100%;
+  accent-color: var(--gold);
+  margin: 14px 0;
+}
+.sharelist {
+  max-height: 28vh;
+}
+.sharelist label {
+  padding: 9px 8px;
+  margin: 4px 0;
+  cursor: pointer;
+  color: var(--ink);
+}
+.sharelist span:first-of-type {
+  min-width: 0;
+}
+.sharelist .tag {
+  margin-left: auto;
+}
+dialog .savebar {
+  background: transparent;
+}
+.intro {
+  min-width: 0;
+  max-height: 100vh;
+  overflow-y: auto;
+  gap: 20px;
+}
+.recent {
+  margin-top: 14px;
+  max-height: 135px;
+  overflow: auto;
+}
+.recent button {
+  width: 100%;
+  min-width: 0;
+}
+.recentitem {
+  display: flex;
+  align-items: center;
+}
+.recent .forget {
+  width: auto;
+}
+.recent strong,
+.recent small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recent strong {
+  max-width: 48%;
+  flex-shrink: 0;
+}
+.recent .eyebrow {
+  margin-bottom: 6px;
+}
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 8px;
+}
+.gallery .fileline {
+  min-width: 0;
+}
+.gallery .row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  height: 100%;
+  background: #1d1f24;
+  padding: 8px;
+}
+.gallery .row:hover {
+  background: #2b2c32;
+}
+.gallery .row.selected {
+  border-color: var(--gold);
+  background: #302a1b;
+}
+.gallery .preview.small {
+  width: 100%;
+  height: 112px;
+}
+.gallery .small img {
+  object-fit: contain;
+}
+.gallery .row .tag {
+  margin: 0 auto 0 0;
+}
+.gallery .small svg {
+  width: 30px;
+  height: 30px;
+}
+.restore {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.restore button {
+  white-space: nowrap;
+  color: var(--gold);
+  padding: 7px;
+  gap: 6px;
+}
+.reservation {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 16px;
+}
+.reservation :is(button, p) {
+  margin: 12px 0;
+}
+.view {
+  margin-left: auto;
+}
+.view + label {
+  margin-left: 0;
+}
+@media (max-width: 1060px) {
+  header input {
+    width: 100px;
+  }
+  .savebar button,
+  .savebar .primary {
+    padding: 8px;
+    font-size: 12px;
+    gap: 6px;
+  }
+  .savebar .primary svg {
+    display: none;
+  }
+  .intro section p {
+    font-size: 15px;
+  }
+}
 @keyframes rotate {
   to {
     transform: rotate(360deg);

@@ -7,7 +7,13 @@
 
 KalaSetu brings together *kala* (art) and *setu* (bridge). We're building a desktop client that lets artists and developers work in the same Git project, each using tools they know.
 
-**v0.2 · Windows desktop preview** — Join a project, save selected files locally, review outgoing versions, share with your team and download updates. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+**v0.3 · Windows desktop preview** — Join a project, preview assets, reserve files, save local versions and share changes. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+
+## Share all changes
+
+Choose **Share → Select all**. The count includes changes across every page, even deletions and files outside the current search. Ignored untracked files stay excluded. Uncheck anything you want to leave out.
+
+Describe the changes, choose **Review files**, then **Save and review sharing**. This creates a local version. Check the destination and all pending versions before clicking **Share**. Canceling at the last screen leaves the local version intact. Earlier commits travel together with the new one, even if you uncheck a file that was already committed.
 
 ## Try the preview
 
@@ -16,6 +22,10 @@ Run `kalasetu.exe` with Git for Windows on your PATH and the WebView2 runtime in
 - **Changes** shows files Git reports as new, modified, renamed, deleted, added or in conflict.
 - **Files** searches paths across tracked files and new files that Git has not ignored. PNG, JPEG, WebP, GIF and BMP files on disk have previews within resource limits.
 - **History** searches recent version titles, authors and commit IDs. Select a version to see its changed paths.
+- **Restore copy** saves a historical file under a new name. For deleted files, choose an earlier version containing the file.
+- **Check availability** queries the Git LFS server from a file preview. Reserve before editing and release after sharing. This requires a host with LFS locking support. Clients can ignore advisory locks.
+- **Recent projects** stores six folder shortcuts locally. Removing a shortcut leaves the project intact. The app checks for changes every 12 seconds while visible.
+- **Grid** and **List** switch the asset layout. Transfer percentages appear when Git reports them. Retry rechecks the project before another upload.
 
 ## Work with a team
 
@@ -40,9 +50,7 @@ The executable is in `src-tauri/target/release/kalasetu.exe`. For live developme
 
 ## Where we're headed
 
-Imagine opening a character model and seeing who has it reserved before you start editing. After you save, you can review the model and its textures together, describe your changes, and select **Share changes**. If the connection drops, you can see which version is safe on your computer and which one your teammates can download.
-
-File reservations, restoration as a copy and shared reviews are planned.
+Shared reviews, automatic recovery after interrupted transfers and more preview formats are planned.
 
 Read the [development plan](PLAN.md) for the proposed architecture, milestones and pilot tests.
 

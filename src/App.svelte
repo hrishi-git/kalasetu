@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke, Channel } from "@tauri-apps/api/core";
+  import { onMount } from "svelte";
   import {
     FolderOpen,
     Files,
@@ -19,6 +20,11 @@
     HardDrive,
     Save,
     FolderDown,
+    LayoutGrid,
+    List,
+    Lock,
+    Undo2,
+    Clock3,
   } from "@lucide/svelte";
   import Preview from "./Preview.svelte";
   import logo from "../assets/kalasetu.svg";
@@ -67,17 +73,94 @@
   let action: Action = "save";
   let review: { title: string; detail: string; items: string[] } | null = null;
   let picked: string[] = [];
+  let recent: string[] = [];
+  let grid = true,
+    sharing = false,
+    saved = false,
+    selecting = false,
+    background = false;
+  let progressText = "",
+    assetBusy = "",
+    lockPath = "",
+    lockInfo: { mine: boolean; owner: string } | null = null;
+  let shareLimit = 60;
+  $: pickedSet = new Set(picked);
+  $: allPicked = changes.length > 0 && picked.length === changes.length;
+  function toggleAll() {
+    picked = allPicked ? [] : changes.map((f) => f.path);
+  }
+  function toggleFile(path: string) {
+    picked = pickedSet.has(path)
+      ? picked.filter((p) => p !== path)
+      : [...picked, path];
+  }
+  function progress() {
+    progressText = "";
+    const c = new Channel<string>();
+    c.onmessage = (line) => (progressText = line);
+    return c;
+  }
+  onMount(() => {
+    invoke<string[]>("recent")
+      .then((paths) => (recent = paths))
+      .catch(() => {});
+    const timer = setInterval(() => {
+      if (project && !document.hidden && !assetBusy && !error)
+        scan(false, "", true);
+    }, 12000);
+    return () => clearInterval(timer);
+  });
+  async function reservation(path: string, operation: string) {
+    if (busy || assetBusy) return;
+    error = notice = lockPath = "";
+    assetBusy = "Checking reservation…";
+    try {
+      lockInfo = await invoke("reservation", { path, action: operation });
+      lockPath = path;
+      if (operation !== "check")
+        notice =
+          operation === "lock" ? "Reserved for you." : "Reservation released.";
+    } catch (e) {
+      error = String(e);
+    } finally {
+      assetBusy = "";
+    }
+  }
+  async function restore(id: string, path: string) {
+    if (busy || assetBusy) return;
+    assetBusy = "Restoring a copy…";
+    error = notice = "";
+    try {
+      if (await invoke<boolean>("restore", { id, path })) {
+        notice = "Restored a separate copy.";
+        await scan(false);
+      }
+    } catch (e) {
+      error = String(e);
+    } finally {
+      assetBusy = "";
+    }
+  }
   let message = "",
     url = "",
     problem = "",
     notice = "";
   function start(next: Action) {
-    if (busy) return;
+    if (busy || assetBusy) return;
+    sharing = next === "share";
+    saved = false;
+    selecting = sharing && changes.length > 0;
+    shareLimit = 60;
     action = next;
     problem = error = notice = "";
     review = null;
     modal.showModal();
-    if (next !== "join" && next !== "save") prepare();
+    if (!selecting && next !== "join" && next !== "save") prepare();
+  }
+  function reviewSelection() {
+    action = picked.length ? "save" : "share";
+    selecting = false;
+    prepare();
   }
   async function prepare() {
     if (!project || busy) return;
@@ -85,6 +168,7 @@
     problem = "";
     try {
       review = await invoke("prepare", {
+        progress: progress(),
         request: {
           action,
           branch: project.branch,
@@ -95,6 +179,7 @@
       });
     } catch (e) {
       problem = String(e);
+      if (sharing && action === "save") selecting = true;
     } finally {
       busy = false;
     }
@@ -106,16 +191,31 @@
     try {
       if (action === "join") {
         const result = await invoke<Project | null>("join", {
+          progress: progress(),
           url: url.trim(),
         });
         if (!result) return;
         project = result;
+        lockPath = "";
         generation++;
         url = "";
         navigate("Files");
         notice = "Project downloaded.";
       } else {
-        notice = await invoke<string>("confirm");
+        notice = await invoke<string>("confirm", { progress: progress() });
+        if (action === "save" && sharing) {
+          saved = true;
+          review = null;
+          action = "share";
+          message = "";
+          picked = [];
+          project = await invoke<Project>("refresh");
+          generation++;
+          navigate("Changes");
+          busy = false;
+          await prepare();
+          return;
+        }
         if (action === "save") navigate("Changes");
       }
       message = "";
@@ -124,6 +224,7 @@
     } catch (e) {
       problem = String(e);
       review = null;
+      if (sharing && action === "save") selecting = true;
       return;
     } finally {
       busy = false;
@@ -149,21 +250,45 @@
     limit = 60;
     if (list) list.scrollTop = 0;
   }
-  async function scan(open: boolean) {
-    if (busy || modal?.open || (!open && !project)) return;
-    busy = true;
-    error = "";
+  async function scan(open: boolean, root = "", quiet = false) {
+    if (
+      busy ||
+      modal?.open ||
+      (!open && !project) ||
+      (open && assetBusy) ||
+      (quiet && background)
+    )
+      return;
+    const before = generation;
+    if (quiet) background = true;
+    else {
+      busy = true;
+      error = "";
+    }
     try {
-      const result = await invoke<Project | null>(open ? "choose" : "refresh");
+      const result = await invoke<Project | null>(
+        root ? "reopen" : open ? "choose" : "refresh",
+        { root },
+      );
+      if (quiet && (before !== generation || busy || modal.open || assetBusy))
+        return;
       if (result) {
+        if (quiet && JSON.stringify(project) === JSON.stringify(result)) return;
+        if (project?.branch !== result.branch || project?.root !== result.root)
+          picked = [];
         project = result;
         if (open) {
+          lockPath = "";
           message = notice = "";
           picked = [];
-        } else
-          picked = picked.filter((p) =>
-            result.files.some((f) => f.path === p && f.status !== "Unchanged"),
+        } else {
+          const valid = new Set(
+            result.files
+              .filter((f) => f.status !== "Unchanged")
+              .map((f) => f.path),
           );
+          picked = picked.filter((p) => valid.has(p));
+        }
         generation++;
         updated = new Date().toLocaleTimeString([], {
           hour: "2-digit",
@@ -179,7 +304,8 @@
     } catch (e) {
       error = String(e) || "Unable to read this project.";
     } finally {
-      busy = false;
+      if (quiet) background = false;
+      else busy = false;
     }
   }
   function shortcut(e: KeyboardEvent) {
@@ -229,7 +355,12 @@
   <div class="eyebrow">
     KALASETU · {action === "join" ? "NEW PROJECT" : project?.name}
   </div>
-  <h2>{review?.title ?? labels[action]}</h2>
+  <h2>
+    {selecting ? "Choose files to share" : (review?.title ?? labels[action])}
+  </h2>
+  {#if saved}<p class="saved">
+      Saved on this computer. Sharing still needs confirmation.
+    </p>{/if}
   {#if busy}
     <p role="status">
       <RefreshCw class="spin" size={18} />
@@ -239,12 +370,63 @@
           ? "Applying your changes…"
           : "Checking the project…"}
     </p>
+    <progress
+      aria-label="Transfer progress"
+      value={progressText.match(/(\d+)%/)?.[1]
+        ? Number(progressText.match(/(\d+)%/)?.[1])
+        : undefined}
+      max="100"
+    ></progress>
+    {#if progressText}<small>{progressText}</small>{/if}
   {:else}
     {#if review}
       <p>{review.detail}</p>
+      {#if action === "share"}<p>
+          All {review.items.length} pending versions below will be sent together,
+          including earlier saves.
+        </p>
+      {:else if sharing}<p>
+          Save these files locally, then review all pending versions before
+          uploading.
+        </p>{/if}
       <div class="review">
         {#each review.items as item}<div class="path">{item}</div>{/each}
       </div>
+    {:else if selecting}
+      <p>
+        Select all project changes or choose individual files. With no files
+        selected, only previously saved versions will be reviewed.
+      </p>
+      <div class="savebar">
+        <button class="secondary" on:click={toggleAll}
+          >{allPicked ? "Clear all" : "Select all"}</button
+        >
+        <b>{picked.length} of {changes.length} selected</b>
+      </div>
+      <div class="review sharelist">
+        {#each changes.slice(0, shareLimit) as f (f.path)}
+          <label class="fileline"
+            ><input
+              type="checkbox"
+              checked={pickedSet.has(f.path)}
+              on:change={() => toggleFile(f.path)}
+            /><span>{f.path}</span><span class={"tag " + f.status}
+              >{f.status}</span
+            ></label
+          >
+        {/each}
+        {#if shareLimit < changes.length}<button
+            class="more"
+            on:click={() => (shareLimit += 60)}>Show more files</button
+          >{/if}
+      </div>
+      {#if picked.length}<input
+          class="field"
+          aria-label="Version description"
+          placeholder="What did you change?"
+          maxlength="300"
+          bind:value={message}
+        />{/if}
     {:else if action === "join"}
       <p>
         Paste a trusted GitHub, Gitea or other Git address. Use your existing
@@ -272,8 +454,16 @@
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     <div class="actions">
       <button on:click={() => modal.close()}>Cancel</button>
-      {#if review}<button class="primary" on:click={execute}
-          >{labels[action]}</button
+      {#if selecting}<button
+          class="primary"
+          disabled={!!picked.length && !message.trim()}
+          on:click={reviewSelection}
+          >{picked.length ? "Review files" : "Review saved versions"}</button
+        >
+      {:else if review}<button class="primary" on:click={execute}
+          >{sharing && action === "save"
+            ? "Save and review sharing"
+            : labels[action]}</button
         >
       {:else if action === "join"}<button
           class="primary"
@@ -283,7 +473,7 @@
       {:else}<button
           class="primary"
           disabled={action === "save" && !message.trim()}
-          on:click={prepare}>{problem ? "Check again" : "Review"}</button
+          on:click={prepare}>{problem ? "Retry" : "Review"}</button
         >{/if}
     </div>
   {/if}
@@ -320,10 +510,32 @@
         <button class="join" disabled={busy} on:click={() => start("join")}
           ><FolderDown size={18} />Join project from a link</button
         >
+        {#if recent.length}
+          <div class="recent">
+            <div class="eyebrow">RECENT PROJECTS</div>
+            {#each recent as root}<div class="recentitem">
+                <button
+                  title={root}
+                  disabled={busy}
+                  on:click={() => scan(true, root)}
+                  ><Clock3 size={15} /><strong>{basename(root)}</strong><small
+                    >{root}</small
+                  ></button
+                ><button
+                  class="forget"
+                  title="Remove from recent projects"
+                  aria-label={"Forget " + root}
+                  on:click={async () =>
+                    (recent = await invoke<string[]>("forget", { root }))}
+                  ><X size={15} /></button
+                >
+              </div>{/each}
+          </div>
+        {/if}
       </section>
       <footer>
         <img class="brand" src={brand} alt="TPlusPlus Interactive" /><span
-          >v0.2 · Desktop preview</span
+          >v0.3 · Desktop preview</span
         >
       </footer>
     </div>
@@ -395,6 +607,13 @@
               : ""}</small
           >
         </div>
+        {#if tab === "Files"}<button
+            class="secondary view"
+            on:click={() => (grid = !grid)}
+            >{#if grid}<List size={16} />List{:else}<LayoutGrid
+                size={16}
+              />Grid{/if}</button
+          >{/if}
         <label
           ><Search size={17} /><input
             type="search"
@@ -459,11 +678,9 @@
               {#if tab === "Changes"}
                 <div class="savebar">
                   <button
-                    on:click={() =>
-                      (picked = picked.length
-                        ? []
-                        : entries.map((f) => f.path))}
-                    >{picked.length ? "Clear" : "Select listed"}</button
+                    title="Includes every change, even outside the current search"
+                    on:click={toggleAll}
+                    >{allPicked ? "Clear all" : "Select all"} ({changes.length})</button
                   >
                   <button
                     class="primary"
@@ -473,37 +690,39 @@
                   >
                 </div>
               {/if}
-              {#each entries.slice(0, limit) as f (f.path)}
-                <div class="fileline">
-                  {#if tab === "Changes"}<input
-                      type="checkbox"
-                      aria-label={"Include " + f.path}
-                      value={f.path}
-                      bind:group={picked}
-                    />{/if}
-                  <button
-                    class="row"
-                    class:selected={current.path === f.path}
-                    title={f.path}
-                    on:click={() => (selection = f.path)}
-                  >
-                    <Preview
-                      path={f.path}
-                      small
-                      deleted={f.status === "Deleted"}
-                      {generation}
-                    />
-                    <div>
-                      <strong>{basename(f.path)}</strong><small
-                        >{directory(f.path)}</small
-                      >
-                    </div>
-                    {#if f.status !== "Unchanged"}<span
-                        class={"tag " + f.status}>{f.status}</span
-                      >{/if}
-                  </button>
-                </div>
-              {/each}
+              <div class:gallery={grid && tab === "Files"}>
+                {#each entries.slice(0, limit) as f (f.path)}
+                  <div class="fileline">
+                    {#if tab === "Changes"}<input
+                        type="checkbox"
+                        aria-label={"Include " + f.path}
+                        checked={pickedSet.has(f.path)}
+                        on:change={() => toggleFile(f.path)}
+                      />{/if}
+                    <button
+                      class="row"
+                      class:selected={current.path === f.path}
+                      title={f.path}
+                      on:click={() => (selection = f.path)}
+                    >
+                      <Preview
+                        path={f.path}
+                        small
+                        deleted={f.status === "Deleted"}
+                        {generation}
+                      />
+                      <div>
+                        <strong>{basename(f.path)}</strong><small
+                          >{directory(f.path)}</small
+                        >
+                      </div>
+                      {#if f.status !== "Unchanged"}<span
+                          class={"tag " + f.status}>{f.status}</span
+                        >{/if}
+                    </button>
+                  </div>
+                {/each}
+              </div>
               {#if limit < count}<button
                   class="secondary more"
                   on:click={() => (limit += 60)}>Show more files</button
@@ -518,10 +737,17 @@
                 {version.author} · {new Date(version.date).toLocaleString()}
               </p>
               <code>{version.id.slice(0, 10)}</code>
+              {#if assetBusy}<p role="status">{assetBusy}</p>{/if}
               {#await details}<p>Reading files…</p>
               {:then paths}<h4>Files changed · {paths.length}</h4>
-                {#each paths.slice(0, 500) as path}<div class="path">
-                    {path}
+                {#each paths.slice(0, 500) as path}<div class="path restore">
+                    <span>{path}</span>
+                    <button
+                      title="Restore as a separate copy"
+                      disabled={busy || !!assetBusy}
+                      on:click={() => restore(version.id, path)}
+                      ><Undo2 size={15} />Restore copy</button
+                    >
                   </div>{/each}
                 {#if paths.length > 500}<p>Showing the first 500 files.</p>{/if}
               {:catch problem}<p>{String(problem)}</p>{/await}
@@ -538,6 +764,39 @@
               {#if current.staged}<span class="tag">In Git’s staging area</span
                 >{/if}
               {#if current.from}<p>Previously {current.from}</p>{/if}
+              {#if !["Deleted", "New", "Conflict"].includes(current.status)}
+                <div class="reservation">
+                  <div class="eyebrow">FILE RESERVATION</div>
+                  {#if lockPath === current.path && lockInfo}<p>
+                      {lockInfo.mine
+                        ? "Reserved by you"
+                        : "Reserved by " + lockInfo.owner}
+                    </p>{/if}
+                  {#if assetBusy}<p role="status">{assetBusy}</p>
+                  {:else}
+                    <button
+                      class="secondary"
+                      disabled={busy}
+                      on:click={() => reservation(current.path, "check")}
+                      ><Lock size={16} />Check availability</button
+                    >
+                    {#if lockPath === current.path && (!lockInfo || lockInfo.mine)}
+                      <button
+                        class="secondary"
+                        disabled={busy}
+                        on:click={() =>
+                          reservation(
+                            current.path,
+                            lockInfo ? "unlock" : "lock",
+                          )}
+                        >{lockInfo
+                          ? "Release reservation"
+                          : "Reserve for editing"}</button
+                      >
+                    {/if}
+                  {/if}
+                </div>
+              {/if}
             {/if}
           </article>
         </div>

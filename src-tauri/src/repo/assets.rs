@@ -1,0 +1,133 @@
+use super::{command, git, revision_files, Result};
+use serde::Serialize;
+use std::{
+    io::{Read, Seek, Write},
+    path::Path,
+};
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Reservation {
+    owner: String,
+    mine: bool,
+}
+fn parse_locks(output: &str, path: &str) -> Result<Option<Reservation>> {
+    let locks: serde_json::Value =
+        serde_json::from_str(output).map_err(|_| "Cannot read the server's reservation list.")?;
+    for key in ["ours", "theirs"] {
+        let group = locks[key]
+            .as_array()
+            .ok_or("This host did not verify the reservation owner.")?;
+        if let Some(lock) = group
+            .iter()
+            .find(|item| item["path"].as_str() == Some(path))
+        {
+            return Ok(Some(Reservation {
+                owner: lock["owner"]["name"]
+                    .as_str()
+                    .unwrap_or("Another artist")
+                    .to_owned(),
+                mine: key == "ours",
+            }));
+        }
+    }
+    Ok(None)
+}
+
+pub fn reserve(root: &Path, path: &str, action: &str) -> Result<Option<Reservation>> {
+    let names = git(root, &["--literal-pathspecs", "ls-files", "-z", "--", path])?;
+    if !names.split_terminator('\0').any(|p| p == path) {
+        return Err("Save this file before reserving it.".into());
+    }
+    git(root, &["remote", "get-url", "origin"])
+        .map_err(|_| "Reservations need a Git LFS server on origin.")?;
+    let check = || {
+        let locks = git(
+            root,
+            &["lfs", "locks", "--remote=origin", "--verify", "--json"],
+        )
+        .map_err(|e| {
+            format!("Reservations unavailable. Check Git LFS, server support and sign-in. {e}")
+        })?;
+        parse_locks(&locks, path)
+    };
+    let current = check()?;
+    match action {
+        "check" => return Ok(current),
+        "lock" if current.is_none() => {
+            git(root, &["lfs", "lock", "--remote=origin", "--", path])?;
+        }
+        "unlock" if current.as_ref().is_some_and(|r| r.mine) => {
+            git(root, &["lfs", "unlock", "--remote=origin", "--", path])?;
+        }
+        _ => return Err("Reservation changed. Check the owner again.".into()),
+    }
+    let updated = check()?;
+    if (action == "lock" && !updated.as_ref().is_some_and(|r| r.mine))
+        || (action == "unlock" && updated.is_some())
+    {
+        return Err("The server did not confirm the change. Check the owner again.".into());
+    }
+    Ok(updated)
+}
+
+fn is_pointer(file: &mut std::fs::File) -> Result<bool> {
+    let mut bytes = [0; 42];
+    file.rewind().map_err(|e| e.to_string())?;
+    let n = file.read(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes[..n].starts_with(b"version https://git-lfs.github.com/spec/v1"))
+}
+
+// Write beside the destination, then publish atomically without replacing existing work.
+pub fn restore(root: &Path, id: &str, path: &str, destination: &Path) -> Result<()> {
+    if !revision_files(root, id)?.iter().any(|p| p == path) {
+        return Err("Select a file from this version.".into());
+    }
+    if destination.exists() {
+        return Err("Choose a new filename to keep the existing file.".into());
+    }
+    let parent = destination.parent().ok_or("Choose a destination folder.")?;
+    let tmp = || tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string());
+    let mut data = tmp()?;
+    let out = command(root)
+        .args(["cat-file", "blob", &format!("{id}:{path}")])
+        .stdout(data.reopen().map_err(|e| e.to_string())?)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(
+            "This version has no file contents here. For a deletion, choose an earlier version."
+                .into(),
+        );
+    }
+    if is_pointer(data.as_file_mut())? {
+        let mut asset = tmp()?;
+        let out = command(root)
+            .env_remove("GIT_LFS_SKIP_SMUDGE")
+            .args(["lfs", "smudge", "--", path])
+            .stdin(data.reopen().map_err(|e| e.to_string())?)
+            .stdout(asset.reopen().map_err(|e| e.to_string())?)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() || is_pointer(asset.as_file_mut())? {
+            return Err("Could not download the original large file. Check Git LFS access.".into());
+        }
+        data = asset;
+    }
+    data.flush().map_err(|e| e.to_string())?;
+    data.persist_noclobber(destination)
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ownership() {
+        let locks = r#"{"ours":[{"path":"a","owner":{"name":"A"}}],"theirs":[{"path":"b","owner":{"name":"B"}}]}"#;
+        assert!(parse_locks(locks, "a").unwrap().unwrap().mine);
+        assert!(!parse_locks(locks, "b").unwrap().unwrap().mine);
+        assert!(parse_locks(locks, "c").unwrap().is_none());
+        assert!(parse_locks("{}", "c").is_err());
+    }
+}

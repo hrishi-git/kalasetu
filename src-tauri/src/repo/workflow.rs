@@ -95,9 +95,10 @@ fn draft(root: &Path, s: &Snapshot, req: &Request) -> Result<Review> {
     {
         return Err("Include .gitattributes so your teammates receive the same file rules.".into());
     }
+    let selected: BTreeSet<_> = req.paths.iter().collect();
     if s.files
         .iter()
-        .any(|f| f.staged && !req.paths.contains(&f.path))
+        .any(|f| f.staged && !selected.contains(&f.path))
     {
         return Err("Other files are staged. Finish those changes in Git first, or include them explicitly.".into());
     }
@@ -130,11 +131,14 @@ fn draft(root: &Path, s: &Snapshot, req: &Request) -> Result<Review> {
         }
     }
     for path in &req.paths {
-        let f = s
+        // scan returns lexically sorted paths, including rows beyond the UI page.
+        let f = &s.files[s
             .files
-            .iter()
-            .find(|f| f.path == *path && f.status != "Unchanged")
-            .ok_or(STALE)?;
+            .binary_search_by(|f| f.path.cmp(path))
+            .map_err(|_| STALE)?];
+        if f.status == "Unchanged" {
+            return Err(STALE.into());
+        }
         if root.join(path).is_dir() {
             return Err("Save nested projects separately.".into());
         }
@@ -163,7 +167,7 @@ fn draft(root: &Path, s: &Snapshot, req: &Request) -> Result<Review> {
     if changed.is_empty()
         || changed
             .split_terminator('\0')
-            .any(|p| !paths.iter().any(|x| x == p))
+            .any(|p| paths.binary_search_by(|x| x.as_str().cmp(p)).is_err())
     {
         return Err(STALE.into());
     }
@@ -262,6 +266,7 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
             root,
             &[
                 "fetch",
+                "--progress",
                 "--no-tags",
                 "--no-recurse-submodules",
                 "origin",
@@ -361,6 +366,7 @@ pub fn confirm(root: &Path, review: Review) -> Result<String> {
                     "-c",
                     "push.followTags=false",
                     "push",
+                    "--progress",
                     "--no-force",
                     "--recurse-submodules=no",
                     "origin",
@@ -437,7 +443,15 @@ pub fn clone_project(folder: &Path, url: &str) -> Result<Snapshot> {
     }
     git(
         folder,
-        &["-c", "protocol.file.allow=never", "clone", "--", url, "."],
+        &[
+            "-c",
+            "protocol.file.allow=never",
+            "clone",
+            "--progress",
+            "--",
+            url,
+            ".",
+        ],
     )?;
     scan(folder)
 }

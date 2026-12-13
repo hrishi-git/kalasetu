@@ -1,4 +1,5 @@
 use super::*;
+mod locks;
 use std::fs;
 
 fn init(root: &Path) {
@@ -149,5 +150,43 @@ fn setup_lfs() {
         assert!(git(root, &["show", "HEAD:scene.blend"])
             .unwrap()
             .contains("oid sha256:"));
+        let dest = root.join("restored.blend");
+        let id = git(root, &["rev-parse", "HEAD"]).unwrap();
+        crate::repo::assets::restore(root, id.trim(), "scene.blend", &dest).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"art");
     }
+}
+
+#[test]
+fn all_changes_across_pages() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    init(root);
+    fs::write(root.join(".gitignore"), "private.tmp\n").unwrap();
+    fs::write(root.join("private.tmp"), "ignored").unwrap();
+    fs::write(root.join("remove.txt"), "old").unwrap();
+    do_it(root, "save", &[".gitignore", "remove.txt"]).unwrap();
+    fs::remove_file(root.join("remove.txt")).unwrap();
+    for i in 0..125 {
+        fs::write(root.join(format!("art [{i}].txt")), b"art\0content").unwrap();
+    }
+    let snapshot = scan(root).unwrap();
+    let paths: Vec<_> = snapshot
+        .files
+        .iter()
+        .filter(|f| f.status != "Unchanged")
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(paths.len(), 126);
+    do_it(root, "save", &paths).unwrap();
+    let snapshot = scan(root).unwrap();
+    let id = &snapshot.history[0].id;
+    assert_eq!(crate::repo::revision_files(root, id).unwrap().len(), 126);
+    let copy = root.join("copy.txt");
+    crate::repo::assets::restore(root, id, "art [124].txt", &copy).unwrap();
+    assert_eq!(fs::read(&copy).unwrap(), b"art\0content");
+    fs::write(&copy, b"local").unwrap();
+    assert!(crate::repo::assets::restore(root, id, "art [124].txt", &copy).is_err());
+    assert_eq!(fs::read(&copy).unwrap(), b"local");
+    assert!(crate::repo::assets::reserve(root, "art [1].txt", "check").is_err());
 }
