@@ -1,0 +1,443 @@
+use super::{git, run, scan, Result, Snapshot};
+#[cfg(test)]
+mod tests;
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeSet, path::Path};
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Clone)]
+pub struct Request {
+    pub action: String,
+    pub branch: String,
+    pub head: String,
+    pub paths: Vec<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize, PartialEq, Clone)]
+pub struct Review {
+    pub title: String,
+    pub detail: String,
+    pub items: Vec<String>,
+    #[serde(skip)]
+    request: Request,
+    #[serde(skip)]
+    fingerprint: String,
+    #[serde(skip)]
+    paths: Vec<String>,
+}
+
+const STALE: &str = "The project changed. Refresh and review again.";
+fn check(root: &Path, req: &Request) -> Result<Snapshot> {
+    let s = scan(root)?;
+    if s.branch != req.branch || s.history.first().map(|v| v.id.as_str()).unwrap_or("") != req.head
+    {
+        return Err(STALE.into());
+    }
+    if git(root, &["symbolic-ref", "HEAD"])
+        .ok()
+        .as_deref()
+        .map(str::trim_end)
+        != Some(format!("refs/heads/{}", s.branch).as_str())
+    {
+        return Err("Switch to a branch before continuing.".into());
+    }
+    let dir = git(root, &["rev-parse", "--absolute-git-dir"])?;
+    if [
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "rebase-apply",
+        "rebase-merge",
+        "sequencer",
+        "index.lock",
+        "BISECT_START",
+    ]
+    .iter()
+    .any(|p| Path::new(dir.trim_end()).join(p).exists())
+        || s.files.iter().any(|f| f.status == "Conflict")
+    {
+        return Err("Finish the active Git operation or resolve conflicts first.".into());
+    }
+    Ok(s)
+}
+
+fn add(root: &Path, paths: &[String], index: Option<&Path>) -> Result<String> {
+    // A NUL-delimited file avoids Windows command length limits and wildcards.
+    if !paths.is_empty() {
+        let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let file = temp.path().join("paths");
+        std::fs::write(&file, paths.join("\0")).map_err(|e| e.to_string())?;
+        run(
+            root,
+            &[
+                "--literal-pathspecs",
+                "add",
+                "-A",
+                "--pathspec-file-nul",
+                &format!("--pathspec-from-file={}", file.display()),
+            ],
+            index,
+        )?;
+    }
+    Ok(run(root, &["write-tree"], index)?.trim().into())
+}
+
+fn draft(root: &Path, s: &Snapshot, req: &Request) -> Result<Review> {
+    if req.message.trim().is_empty() || req.paths.is_empty() {
+        return Err("Choose files and describe the change first.".into());
+    }
+    let mut paths = BTreeSet::new();
+    let mut items = Vec::new();
+    if s.files
+        .iter()
+        .any(|f| f.path == ".gitattributes" && f.status != "Unchanged")
+        && !req.paths.iter().any(|p| p == ".gitattributes")
+    {
+        return Err("Include .gitattributes so your teammates receive the same file rules.".into());
+    }
+    if s.files
+        .iter()
+        .any(|f| f.staged && !req.paths.contains(&f.path))
+    {
+        return Err("Other files are staged. Finish those changes in Git first, or include them explicitly.".into());
+    }
+    let status = git(
+        root,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "-uall",
+            "--ignore-submodules=none",
+        ],
+    )?;
+    // A partially staged file has two different revisions. Never replace either silently.
+    let mut rows = status.split_terminator('\0');
+    let mut already_staged = BTreeSet::new();
+    while let Some(row) = rows.next() {
+        let code = row.get(..2).ok_or(STALE)?;
+        if !code.starts_with(['?', ' ']) {
+            if !code.ends_with(' ') {
+                return Err(
+                    "A file has both staged and unstaged changes. Finish staging in Git first."
+                        .into(),
+                );
+            }
+            already_staged.insert(row.get(3..).ok_or(STALE)?);
+        }
+        if code.contains(['R', 'C']) {
+            already_staged.insert(rows.next().ok_or(STALE)?);
+        }
+    }
+    for path in &req.paths {
+        let f = s
+            .files
+            .iter()
+            .find(|f| f.path == *path && f.status != "Unchanged")
+            .ok_or(STALE)?;
+        if root.join(path).is_dir() {
+            return Err("Save nested projects separately.".into());
+        }
+        paths.insert(path.clone());
+        items.push(format!("{} · {}", f.status, path));
+        if let Some(old) = &f.from {
+            if root.join(old).exists() && !old.eq_ignore_ascii_case(path) {
+                return Err("The original path still exists. Review the rename in Git.".into());
+            }
+            paths.insert(old.clone());
+            items.push(format!("Previous name · {old}"));
+        }
+    }
+    let paths: Vec<_> = paths.into_iter().collect();
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let index = temp.path().join("index");
+    if !req.head.is_empty() {
+        run(root, &["read-tree", &req.head], Some(&index))?;
+    }
+    let fingerprint = add(root, &paths, Some(&index))?;
+    let changed = run(
+        root,
+        &["diff", "--cached", "--no-renames", "--name-only", "-z"],
+        Some(&index),
+    )?;
+    if changed.is_empty()
+        || changed
+            .split_terminator('\0')
+            .any(|p| !paths.iter().any(|x| x == p))
+    {
+        return Err(STALE.into());
+    }
+    let paths = paths
+        .into_iter()
+        .filter(|p| !already_staged.contains(p.as_str()))
+        .collect();
+    Ok(Review {
+        title: "Save on this computer?".into(),
+        detail: format!("{} · {}", s.branch, req.message.trim()),
+        items,
+        request: req.clone(),
+        paths,
+        fingerprint,
+    })
+}
+
+fn origin(root: &Path) -> Result<String> {
+    let url = git(root, &["remote", "get-url", "origin"])
+        .map_err(|_| "This project needs an origin remote. Add one in Git first.")?;
+    let push = git(root, &["remote", "get-url", "--push", "--all", "origin"])?;
+    if url != push
+        || url.lines().count() != 1
+        || url.contains(['?', '#'])
+        || url.split_once("://").is_some_and(|(scheme, rest)| {
+            let authority = rest.split('/').next().unwrap_or("");
+            authority
+                .split_once('@')
+                .is_some_and(|(user, _)| scheme != "ssh" || user.contains(':'))
+        })
+    {
+        return Err(
+            "Use one origin with a matching push address and no embedded credentials.".into(),
+        );
+    }
+    Ok(url.trim_end().into())
+}
+
+fn tip(root: &Path, reference: &str) -> Result<String> {
+    let output = git(root, &["ls-remote", "--refs", "origin", reference])?;
+    Ok(output
+        .lines()
+        .find_map(|l| {
+            l.split_once('\t')
+                .filter(|(_, name)| *name == reference)
+                .map(|(id, _)| id.to_owned())
+        })
+        .unwrap_or_default())
+}
+
+pub fn prepare(root: &Path, req: Request) -> Result<Review> {
+    let s = check(root, &req)?;
+    if req.action == "save" {
+        return draft(root, &s, &req);
+    }
+    if req.action == "lfs" {
+        if s.files
+            .iter()
+            .any(|f| f.path == ".gitattributes" && f.status != "Unchanged")
+        {
+            return Err("Save your .gitattributes changes before enabling large files.".into());
+        }
+        git(root, &["lfs", "version"]).map_err(|_| "Install Git LFS first.")?;
+        if root.join(".gitattributes").is_symlink() {
+            return Err("Check the .gitattributes link in Git before proceeding.".into());
+        }
+        return Ok(Review{
+            title:"Enable large files?".into(),
+            detail:"Installs Git LFS hooks locally and adds tracking rules to .gitattributes. Save that file to share the rules. Existing history stays unchanged.".into(),
+            items:patterns(),paths:vec![],
+            fingerprint:git(root,&["ls-files","-s","--",".gitattributes"])?,
+            request:req
+        });
+    }
+    if !matches!(req.action.as_str(), "share" | "update") {
+        return Err("Unknown operation".into());
+    }
+    let share = req.action == "share";
+    if !share && s.files.iter().any(|f| f.status != "Unchanged") {
+        return Err("Save or move your local changes before getting updates.".into());
+    }
+    if req.head.is_empty() {
+        return Err("Save a first version before syncing.".into());
+    }
+    let url = origin(root)?;
+    let reference = format!("refs/heads/{}", s.branch);
+    let remote = tip(root, &reference)?;
+    if remote == req.head {
+        return Err("Already up to date.".into());
+    }
+    if remote.is_empty() && !share {
+        return Err("This branch has not been shared yet.".into());
+    }
+    if !remote.is_empty() {
+        git(
+            root,
+            &[
+                "fetch",
+                "--no-tags",
+                "--no-recurse-submodules",
+                "origin",
+                &reference,
+            ],
+        )?;
+        let (old, new) = if share {
+            (&remote, &req.head)
+        } else {
+            (&req.head, &remote)
+        };
+        git(root,&["merge-base","--is-ancestor",old,new]).map_err(|_| if share {
+            "There are remote changes. Get updates first. Diverged branches need a manual merge."
+        } else {"Local versions are ahead or diverged. Share first or resolve the branches in Git."})?;
+    }
+    let range = if remote.is_empty() {
+        req.head.clone()
+    } else if share {
+        format!("{}..{}", remote, req.head)
+    } else {
+        format!("{}..{}", req.head, remote)
+    };
+    let items = git(
+        root,
+        &[
+            "log",
+            "--no-show-signature",
+            "--format=%h · %s",
+            &range,
+            "--",
+        ],
+    )?
+    .lines()
+    .map(String::from)
+    .collect();
+    Ok(Review {
+        title: if share {
+            "Share these versions?"
+        } else {
+            "Get these updates?"
+        }
+        .into(),
+        detail: format!(
+            "{} · {}{}",
+            url,
+            s.branch,
+            if remote.is_empty() {
+                " · New remote branch"
+            } else {
+                ""
+            }
+        ),
+        items,
+        request: req,
+        fingerprint: remote,
+        paths: vec![],
+    })
+}
+
+fn patterns() -> Vec<String> {
+    ["*.psd", "*.blend", "*.fbx", "*.exr", "*.uasset", "*.umap"]
+        .map(String::from)
+        .to_vec()
+}
+
+pub fn confirm(root: &Path, review: Review) -> Result<String> {
+    let req = &review.request;
+    if prepare(root, req.clone())? != review {
+        return Err(STALE.into());
+    }
+    match req.action.as_str() {
+        "save" => {
+            git(root, &["var", "GIT_AUTHOR_IDENT"])
+                .map_err(|_| "Set your Git name and email before saving.")?;
+            if add(root, &review.paths, None)? != review.fingerprint {
+                return Err(
+                    "The files changed during staging. Review the staged changes before retrying."
+                        .into(),
+                );
+            }
+            git(root, &["commit", "-m", req.message.trim()])
+                .map_err(|e| format!("Check the staged files before retrying. {e}"))?;
+            if git(root, &["rev-parse", "HEAD^{tree}"])?.trim() != review.fingerprint {
+                return Err(
+                    "The saved version differs from the review. Check History before sharing."
+                        .into(),
+                );
+            }
+            Ok("Version saved on this computer.".into())
+        }
+        "share" => {
+            let reference = format!("refs/heads/{}", req.branch);
+            let target = format!("{}:{}", req.head, reference);
+            git(
+                root,
+                &[
+                    "-c",
+                    "push.followTags=false",
+                    "push",
+                    "--no-force",
+                    "--recurse-submodules=no",
+                    "origin",
+                    &target,
+                ],
+            )?;
+            if tip(root, &reference).ok().as_deref() != Some(req.head.as_str()) {
+                return Err("Upload finished but the remote version could not be verified. Check before retrying.".into());
+            }
+            Ok("Shared and verified on the server.".into())
+        }
+        "update" => {
+            git(
+                root,
+                &[
+                    "merge",
+                    "--ff-only",
+                    "--no-autostash",
+                    "--no-overwrite-ignore",
+                    &review.fingerprint,
+                ],
+            )?;
+            Ok("Project updated.".into())
+        }
+        "lfs" => {
+            git(root, &["lfs", "install", "--local"])?;
+            let mut args = vec!["lfs", "track"];
+            args.extend(review.items.iter().map(String::as_str));
+            git(root, &args)?;
+            Ok("Large files enabled. Review and save .gitattributes.".into())
+        }
+        _ => Err(STALE.into()),
+    }
+}
+
+pub fn validate_url(url: &str) -> Result<()> {
+    let valid = ["https://", "ssh://", "git@"].iter().any(|prefix| {
+        url.strip_prefix(prefix).is_some_and(|tail| {
+            !tail.starts_with(['-', '/'])
+                && tail.contains('/')
+                && tail
+                    .split('/')
+                    .next()
+                    .unwrap_or("")
+                    .split_once('@')
+                    .is_none_or(|(user, _)| prefix == &"ssh://" && !user.contains(':'))
+                && (prefix != &"git@"
+                    || tail.split_once(':').is_some_and(|(host, path)| {
+                        !host.contains('/') && !host.is_empty() && !path.is_empty()
+                    }))
+        })
+    });
+    if !valid
+        || url.contains(['?', '#', '\\'])
+        || url.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(
+            "Enter a trusted HTTPS or SSH clone address without embedded passwords or tokens."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+pub fn clone_project(folder: &Path, url: &str) -> Result<Snapshot> {
+    validate_url(url)?;
+    if folder
+        .read_dir()
+        .map_err(|e| e.to_string())?
+        .next()
+        .is_some()
+    {
+        return Err("Choose a new empty folder for this project.".into());
+    }
+    git(
+        folder,
+        &["-c", "protocol.file.allow=never", "clone", "--", url, "."],
+    )?;
+    scan(folder)
+}

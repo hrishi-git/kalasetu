@@ -1,0 +1,153 @@
+use super::*;
+use std::fs;
+
+fn init(root: &Path) {
+    fs::create_dir_all(root).unwrap();
+    git(root, &["init", "-b", "main"]).unwrap();
+    for (k, v) in [
+        ("user.name", "Test"),
+        ("user.email", "test@example.org"),
+        ("commit.gpgsign", "false"),
+    ] {
+        git(root, &["config", "--local", k, v]).unwrap();
+    }
+}
+fn request(root: &Path, action: &str, paths: &[&str]) -> Request {
+    let s = scan(root).unwrap();
+    Request {
+        action: action.into(),
+        head: s.history.first().map(|v| v.id.clone()).unwrap_or_default(),
+        branch: s.branch,
+        paths: paths.iter().map(|s| s.to_string()).collect(),
+        message: "Art update".into(),
+    }
+}
+fn do_it(root: &Path, action: &str, paths: &[&str]) -> Result<String> {
+    confirm(root, prepare(root, request(root, action, paths))?)
+}
+#[test]
+fn review_and_save() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    init(root);
+    let art = "कला [1].txt";
+    fs::write(root.join(art), "first").unwrap();
+    fs::write(root.join("other"), "excluded").unwrap();
+    let review = prepare(root, request(root, "save", &[art])).unwrap();
+    fs::write(root.join(art), "second").unwrap();
+    assert!(confirm(root, review).is_err());
+    assert!(git(root, &["ls-files"]).unwrap().is_empty());
+    do_it(root, "save", &[art]).unwrap();
+    assert_eq!(git(root, &["ls-files", "-z"]).unwrap(), format!("{art}\0"));
+    git(root, &["add", "other"]).unwrap();
+    fs::write(root.join("other"), "do not include").unwrap();
+    assert!(do_it(root, "save", &["other"]).is_err());
+    assert_eq!(git(root, &["show", ":other"]).unwrap(), "excluded");
+    assert_eq!(
+        fs::read_to_string(root.join("other")).unwrap(),
+        "do not include"
+    );
+}
+#[test]
+fn local_roundtrip() {
+    let temp = tempfile::tempdir().unwrap();
+    let a = temp.path().join("a");
+    let b = temp.path().join("b");
+    let remote = temp.path().join("remote.git");
+    fs::create_dir(&remote).unwrap();
+    git(&remote, &["init", "--bare", "-b", "main"]).unwrap();
+    init(&a);
+    git(&a, &["remote", "add", "origin", remote.to_str().unwrap()]).unwrap();
+    fs::write(a.join("a"), "1").unwrap();
+    do_it(&a, "save", &["a"]).unwrap();
+    do_it(&a, "share", &[]).unwrap();
+    git(temp.path(), &["clone", remote.to_str().unwrap(), "b"]).unwrap();
+    for val in ["2", "3"] {
+        fs::write(a.join("a"), val).unwrap();
+        do_it(&a, "save", &["a"]).unwrap();
+    }
+    let review = prepare(&a, request(&a, "share", &[])).unwrap();
+    assert_eq!(review.items.len(), 2);
+    confirm(&a, review).unwrap();
+    fs::write(b.join("other"), "local").unwrap();
+    assert!(do_it(&b, "update", &[]).is_err());
+    fs::remove_file(b.join("other")).unwrap();
+    let old = prepare(&b, request(&b, "update", &[])).unwrap();
+    fs::write(a.join("a"), "4").unwrap();
+    do_it(&a, "save", &["a"]).unwrap();
+    do_it(&a, "share", &[]).unwrap();
+    assert!(confirm(&b, old).is_err());
+    assert_eq!(fs::read_to_string(b.join("a")).unwrap(), "1");
+    do_it(&b, "update", &[]).unwrap();
+    assert_eq!(fs::read_to_string(b.join("a")).unwrap(), "4");
+    fs::write(a.join("a"), "5").unwrap();
+    do_it(&a, "save", &["a"]).unwrap();
+    git(&remote, &["config", "receive.denyCurrentBranch", "refuse"]).unwrap();
+    git(&remote, &["config", "core.bare", "false"]).unwrap();
+    assert!(do_it(&a, "share", &[]).is_err());
+    assert_eq!(git(&a, &["show", "HEAD:a"]).unwrap(), "5");
+    assert_eq!(git(&remote, &["show", "HEAD:a"]).unwrap(), "4");
+}
+
+#[test]
+fn staged_rename_and_delete() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    init(root);
+    fs::write(root.join("old name"), "first").unwrap();
+    do_it(root, "save", &["old name"]).unwrap();
+    git(root, &["mv", "old name", "new name"]).unwrap();
+    do_it(root, "save", &["new name"]).unwrap();
+    git(root, &["rm", "new name"]).unwrap();
+    do_it(root, "save", &["new name"]).unwrap();
+    assert!(scan(root).unwrap().files.is_empty());
+}
+
+#[test]
+#[ignore = "Requires access to the public GitHub project"]
+fn public_clone() {
+    let temp = tempfile::tempdir().unwrap();
+    let url = "https://github.com/hrishi-git/kalasetu.git";
+    let s = clone_project(temp.path(), url).unwrap();
+    assert!(s.files.iter().any(|f| f.path == "README.md"));
+    assert!(clone_project(temp.path(), url).is_err());
+}
+#[test]
+fn trusted_addresses() {
+    for url in [
+        "https://github.com/artist/art.git",
+        "ssh://git@studio:2222/user/repo",
+        "git@studio:artist/test.git",
+    ] {
+        validate_url(url).unwrap()
+    }
+    for url in [
+        "file:///test",
+        "--help",
+        "https://user:pass@host/project",
+        "ext::echo test",
+    ] {
+        assert!(validate_url(url).is_err())
+    }
+}
+#[test]
+fn setup_lfs() {
+    if std::process::Command::new("git")
+        .args(["lfs", "version"])
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        init(root);
+        do_it(root, "lfs", &[]).unwrap();
+        assert!(fs::read_to_string(root.join(".gitattributes"))
+            .unwrap()
+            .contains("*.blend filter=lfs"));
+        fs::write(root.join("scene.blend"), "art").unwrap();
+        do_it(root, "save", &[".gitattributes", "scene.blend"]).unwrap();
+        assert!(git(root, &["show", "HEAD:scene.blend"])
+            .unwrap()
+            .contains("oid sha256:"));
+    }
+}

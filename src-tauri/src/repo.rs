@@ -1,4 +1,5 @@
 use serde::Serialize;
+pub mod workflow;
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -33,6 +34,10 @@ pub struct Snapshot {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    run(dir, args, None)
+}
+
+fn run(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String> {
     let mut cmd = Command::new("git");
     #[cfg(windows)]
     {
@@ -47,6 +52,9 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
         "GIT_OBJECT_DIRECTORY",
     ] {
         cmd.env_remove(var);
+    }
+    if let Some(path) = index {
+        cmd.env("GIT_INDEX_FILE", path);
     }
     let out = cmd
         .current_dir(dir)
@@ -136,7 +144,7 @@ pub fn scan(folder: &Path) -> Result<Snapshot> {
             "--porcelain=v1",
             "-z",
             "-uall",
-            "--ignore-submodules=dirty",
+            "--ignore-submodules=none",
         ],
     )?;
     let tracked = git(root, &["ls-files", "--cached", "-z"])?;

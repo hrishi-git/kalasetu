@@ -14,7 +14,11 @@
     AlertCircle,
     GitCommitHorizontal,
     FileDiff,
-    Eye,
+    CloudDownload,
+    CloudUpload,
+    HardDrive,
+    Save,
+    FolderDown,
   } from "@lucide/svelte";
   import Preview from "./Preview.svelte";
   import logo from "../assets/kalasetu.svg";
@@ -51,6 +55,81 @@
     list: HTMLElement,
     updated = "";
   let details: Promise<string[]> = Promise.resolve([]);
+  type Action = "save" | "update" | "share" | "lfs" | "join";
+  const labels = {
+    save: "Save version",
+    share: "Share",
+    update: "Get updates",
+    lfs: "Enable large files",
+    join: "Join project",
+  };
+  let modal: HTMLDialogElement;
+  let action: Action = "save";
+  let review: { title: string; detail: string; items: string[] } | null = null;
+  let picked: string[] = [];
+  let message = "",
+    url = "",
+    problem = "",
+    notice = "";
+  function start(next: Action) {
+    if (busy) return;
+    action = next;
+    problem = error = notice = "";
+    review = null;
+    modal.showModal();
+    if (next !== "join" && next !== "save") prepare();
+  }
+  async function prepare() {
+    if (!project || busy) return;
+    busy = true;
+    problem = "";
+    try {
+      review = await invoke("prepare", {
+        request: {
+          action,
+          branch: project.branch,
+          head: project.history[0]?.id ?? "",
+          paths: picked,
+          message,
+        },
+      });
+    } catch (e) {
+      problem = String(e);
+    } finally {
+      busy = false;
+    }
+  }
+  async function execute() {
+    if (busy) return;
+    busy = true;
+    problem = "";
+    try {
+      if (action === "join") {
+        const result = await invoke<Project | null>("join", {
+          url: url.trim(),
+        });
+        if (!result) return;
+        project = result;
+        generation++;
+        url = "";
+        navigate("Files");
+        notice = "Project downloaded.";
+      } else {
+        notice = await invoke<string>("confirm");
+        if (action === "save") navigate("Changes");
+      }
+      message = "";
+      picked = [];
+      modal.close();
+    } catch (e) {
+      problem = String(e);
+      review = null;
+      return;
+    } finally {
+      busy = false;
+    }
+    await scan(false);
+  }
   const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
   const directory = (path: string) =>
     path.slice(0, path.lastIndexOf("/") + 1) || "Project root";
@@ -71,13 +150,20 @@
     if (list) list.scrollTop = 0;
   }
   async function scan(open: boolean) {
-    if (busy || (!open && !project)) return;
+    if (busy || modal?.open || (!open && !project)) return;
     busy = true;
     error = "";
     try {
       const result = await invoke<Project | null>(open ? "choose" : "refresh");
       if (result) {
         project = result;
+        if (open) {
+          message = notice = "";
+          picked = [];
+        } else
+          picked = picked.filter((p) =>
+            result.files.some((f) => f.path === p && f.status !== "Unchanged"),
+          );
         generation++;
         updated = new Date().toLocaleTimeString([], {
           hour: "2-digit",
@@ -97,6 +183,11 @@
     }
   }
   function shortcut(e: KeyboardEvent) {
+    if (modal?.open) {
+      if (e.key === "F5" || (e.ctrlKey && ["o", "r"].includes(e.key)))
+        e.preventDefault();
+      return;
+    }
     if (e.ctrlKey && e.key === "o") {
       e.preventDefault();
       scan(true);
@@ -129,6 +220,77 @@
 </script>
 
 <svelte:window on:keydown={shortcut} on:focus={() => scan(false)} />
+<dialog
+  bind:this={modal}
+  on:cancel={(e) => {
+    if (busy) e.preventDefault();
+  }}
+>
+  <div class="eyebrow">
+    KALASETU · {action === "join" ? "NEW PROJECT" : project?.name}
+  </div>
+  <h2>{review?.title ?? labels[action]}</h2>
+  {#if busy}
+    <p role="status">
+      <RefreshCw class="spin" size={18} />
+      {action === "join"
+        ? "Choose an empty folder and wait for the download…"
+        : review
+          ? "Applying your changes…"
+          : "Checking the project…"}
+    </p>
+  {:else}
+    {#if review}
+      <p>{review.detail}</p>
+      <div class="review">
+        {#each review.items as item}<div class="path">{item}</div>{/each}
+      </div>
+    {:else if action === "join"}
+      <p>
+        Paste a trusted GitHub, Gitea or other Git address. Use your existing
+        Git credentials or SSH key.
+      </p>
+      <input
+        class="field"
+        aria-label="Clone address"
+        placeholder="https://server/team/project.git"
+        autocomplete="off"
+        bind:value={url}
+      />
+    {:else if action === "save"}
+      <p>
+        {picked.length} selected · Save locally first. Share when you’re ready.
+      </p>
+      <input
+        class="field"
+        aria-label="Version description"
+        maxlength="300"
+        placeholder="What did you change?"
+        bind:value={message}
+      />
+    {/if}
+    {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+    <div class="actions">
+      <button on:click={() => modal.close()}>Cancel</button>
+      {#if review}<button class="primary" on:click={execute}
+          >{labels[action]}</button
+        >
+      {:else if action === "join"}<button
+          class="primary"
+          disabled={!url.trim()}
+          on:click={execute}>Choose folder</button
+        >
+      {:else}<button
+          class="primary"
+          disabled={action === "save" && !message.trim()}
+          on:click={prepare}>{problem ? "Check again" : "Review"}</button
+        >{/if}
+    </div>
+  {/if}
+</dialog>
+{#if notice}<button class="notice" on:click={() => (notice = "")}
+    ><CircleCheck size={17} />{notice}<X size={16} /></button
+  >{/if}
 {#if error}
   <div class="error" role="alert">
     <AlertCircle size={19} /><span>{error}</span><button
@@ -155,10 +317,13 @@
             : "Open project"}<ArrowRight size={19} /></button
         >
         <small>Choose a trusted local Git folder <kbd>Ctrl O</kbd></small>
+        <button class="join" disabled={busy} on:click={() => start("join")}
+          ><FolderDown size={18} />Join project from a link</button
+        >
       </section>
       <footer>
         <img class="brand" src={brand} alt="TPlusPlus Interactive" /><span
-          >v0.1 · Read-only preview</span
+          >v0.2 · Desktop preview</span
         >
       </footer>
     </div>
@@ -197,11 +362,22 @@
           {#if item.name === "Changes"}<b>{changes.length}</b>{/if}
         </button>
       {/each}
+      <button class="tab" disabled={busy} on:click={() => start("update")}
+        ><CloudDownload size={18} />Get updates</button
+      >
+      <button class="tab" disabled={busy} on:click={() => start("share")}
+        ><CloudUpload size={18} />Share</button
+      >
       <div class="spacer"></div>
+      <button class="tab" disabled={busy} on:click={() => start("lfs")}
+        ><HardDrive size={18} />Enable large files</button
+      >
+      <button class="tab" disabled={busy} on:click={() => start("join")}
+        ><FolderDown size={18} />Join project</button
+      >
       <button class="tab" disabled={busy} on:click={() => scan(true)}
         ><FolderOpen size={18} />Open project</button
       >
-      <div class="mode"><Eye size={16} />Read-only · v0.1</div>
       <img class="brand" src={brand} alt="TPlusPlus Interactive" />
     </aside>
     <section class="content">
@@ -246,7 +422,7 @@
               : isHistory
                 ? "No saved versions"
                 : tab === "Changes"
-                  ? "All caught up"
+                  ? "No local edits"
                   : "No files yet"}
           </h3>
           {#if query}<button class="secondary" on:click={() => (filter = "")}
@@ -280,28 +456,53 @@
                 </button>
               {/each}
             {:else}
+              {#if tab === "Changes"}
+                <div class="savebar">
+                  <button
+                    on:click={() =>
+                      (picked = picked.length
+                        ? []
+                        : entries.map((f) => f.path))}
+                    >{picked.length ? "Clear" : "Select listed"}</button
+                  >
+                  <button
+                    class="primary"
+                    disabled={busy || !picked.length}
+                    on:click={() => start("save")}
+                    ><Save size={16} />Save version ({picked.length})</button
+                  >
+                </div>
+              {/if}
               {#each entries.slice(0, limit) as f (f.path)}
-                <button
-                  class="row"
-                  class:selected={current.path === f.path}
-                  title={f.path}
-                  on:click={() => (selection = f.path)}
-                >
-                  <Preview
-                    path={f.path}
-                    small
-                    deleted={f.status === "Deleted"}
-                    {generation}
-                  />
-                  <div>
-                    <strong>{basename(f.path)}</strong><small
-                      >{directory(f.path)}</small
-                    >
-                  </div>
-                  {#if f.status !== "Unchanged"}<span class={"tag " + f.status}
-                      >{f.status}</span
-                    >{/if}
-                </button>
+                <div class="fileline">
+                  {#if tab === "Changes"}<input
+                      type="checkbox"
+                      aria-label={"Include " + f.path}
+                      value={f.path}
+                      bind:group={picked}
+                    />{/if}
+                  <button
+                    class="row"
+                    class:selected={current.path === f.path}
+                    title={f.path}
+                    on:click={() => (selection = f.path)}
+                  >
+                    <Preview
+                      path={f.path}
+                      small
+                      deleted={f.status === "Deleted"}
+                      {generation}
+                    />
+                    <div>
+                      <strong>{basename(f.path)}</strong><small
+                        >{directory(f.path)}</small
+                      >
+                    </div>
+                    {#if f.status !== "Unchanged"}<span
+                        class={"tag " + f.status}>{f.status}</span
+                      >{/if}
+                  </button>
+                </div>
               {/each}
               {#if limit < count}<button
                   class="secondary more"

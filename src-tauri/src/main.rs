@@ -1,7 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod repo;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use repo::{Result, Snapshot};
+use repo::{
+    workflow::{self, Request, Review},
+    Result, Snapshot,
+};
 use std::{
     io::Cursor,
     path::{Path, PathBuf},
@@ -10,7 +13,11 @@ use std::{
 use tauri::State;
 
 #[derive(Default)]
-struct Project(Mutex<Option<PathBuf>>);
+struct Project(
+    Mutex<Option<PathBuf>>,
+    Mutex<Option<Review>>,
+    tauri::async_runtime::Mutex<()>,
+);
 
 impl Project {
     fn current(&self) -> Result<PathBuf> {
@@ -30,6 +37,7 @@ async fn worker<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'stati
 
 #[tauri::command]
 async fn choose(project: State<'_, Project>) -> Result<Option<Snapshot>> {
+    let _lock = project.2.lock().await;
     let Some(folder) = rfd::AsyncFileDialog::new()
         .set_title("Open a trusted Git project")
         .pick_folder()
@@ -38,12 +46,54 @@ async fn choose(project: State<'_, Project>) -> Result<Option<Snapshot>> {
         return Ok(None);
     };
     let snapshot = worker(move || repo::scan(folder.path())).await?;
+    project.1.lock().unwrap().take();
     *project.0.lock().unwrap() = Some(PathBuf::from(&snapshot.root));
     Ok(Some(snapshot))
 }
 
 #[tauri::command]
+async fn join(project: State<'_, Project>, url: String) -> Result<Option<Snapshot>> {
+    let _lock = project.2.lock().await;
+    workflow::validate_url(&url)?;
+    let Some(folder) = rfd::AsyncFileDialog::new()
+        .set_title("Choose an empty folder for the project")
+        .pick_folder()
+        .await
+    else {
+        return Ok(None);
+    };
+    let snapshot = worker(move || workflow::clone_project(folder.path(), &url)).await?;
+    project.1.lock().unwrap().take();
+    *project.0.lock().unwrap() = Some(PathBuf::from(&snapshot.root));
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
+async fn prepare(project: State<'_, Project>, request: Request) -> Result<Review> {
+    let _lock = project.2.lock().await;
+    let root = project.current()?;
+    project.1.lock().unwrap().take();
+    let review = worker(move || workflow::prepare(&root, request)).await?;
+    *project.1.lock().unwrap() = Some(review.clone());
+    Ok(review)
+}
+
+#[tauri::command]
+async fn confirm(project: State<'_, Project>) -> Result<String> {
+    let _lock = project.2.lock().await;
+    let root = project.current()?;
+    let review = project
+        .1
+        .lock()
+        .unwrap()
+        .take()
+        .ok_or("Review your changes first.")?;
+    worker(move || workflow::confirm(&root, review)).await
+}
+
+#[tauri::command]
 async fn refresh(project: State<'_, Project>) -> Result<Snapshot> {
+    let _lock = project.2.lock().await;
     let root = project.current()?;
     worker(move || repo::scan(&root)).await
 }
@@ -95,7 +145,9 @@ async fn preview(project: State<'_, Project>, path: String, small: bool) -> Resu
 fn main() {
     tauri::Builder::default()
         .manage(Project::default())
-        .invoke_handler(tauri::generate_handler![choose, refresh, revision, preview])
+        .invoke_handler(tauri::generate_handler![
+            choose, join, prepare, confirm, refresh, revision, preview
+        ])
         .run(tauri::generate_context!())
         .expect("Unable to launch KalaSetu");
 }
