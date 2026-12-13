@@ -14,6 +14,7 @@
     X,
   } from "@lucide/svelte";
   import { onMount } from "svelte";
+  export let expert: boolean;
   export let root: string;
   export let head: string;
   export let branch: string;
@@ -195,14 +196,14 @@
 <div class="studio">
   <div class="strip">
     <button
-      title="Fetch server status without changing working files"
+      title="Git fetch · Check server status without changing working files"
       class="sync"
       disabled={checking || disabled}
       on:click={() => load(true)}
     >
       {#if checking}<RefreshCw size={15} class="spin" />Checking…
-      {:else if state?.online}<Cloud size={16} />Checked
-      {:else}<CloudOff size={16} />Check sync{/if}
+      {:else if state?.online}<Cloud size={16} />{expert ? "Fetch" : "Checked"}
+      {:else}<CloudOff size={16} />{expert ? "Fetch" : "Check sync"}{/if}
     </button>
     <span
       title={state?.online ? "Last server check" : "Cached from this computer"}
@@ -215,6 +216,7 @@
     {#if !state?.online && state?.incoming != null}<small>Cached</small>{/if}
     <div class="space"></div>
     <button
+      title="Git LFS lock and unlock"
       class:on={state?.automatic}
       disabled={disabled || checking}
       on:click={() => show("locks")}
@@ -234,8 +236,9 @@
       >
       {#if divergence}<button
           disabled={disabled || checking}
+          title="Git merge · Compare both branches"
           on:click={() => show("merge")}
-          ><GitMerge size={15} />Compare versions</button
+          ><GitMerge size={15} />{expert ? "Merge" : "Compare versions"}</button
         >{/if}
       {#if warning || detail}<button
           aria-label="Dismiss sync message"
@@ -260,7 +263,7 @@
       ? "Combine versions"
       : view === "locks"
         ? "Automatic reservations"
-        : "Recover discarded edits"}
+        : "Recover reverted edits"}
   </h2>
   {#if working}
     <p>Checking files…</p>
@@ -292,7 +295,7 @@
             >Recover copy</button
           >
         </div>
-      {:else}<p>No discarded edits yet.</p>{/each}
+      {:else}<p>No reverted edits yet.</p>{/each}
     </div>
   {:else if plan}
     <p>
@@ -367,7 +370,9 @@
     {:else if view === "merge" && plan}<button
         class="primary"
         disabled={working || choices.size !== plan.conflicts.length}
-        on:click={() => apply()}>Combine locally</button
+        title="Git merge · Create a local merge commit"
+        on:click={() => apply()}
+        >{expert ? "Merge locally" : "Combine locally"}</button
       >{/if}
   </div>
 </dialog>

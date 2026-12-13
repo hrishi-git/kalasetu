@@ -38,22 +38,60 @@ fn checked(root: &Path, p: &str) -> Result<PathBuf> {
     }
     Ok(path)
 }
-pub(super) fn review(root: &Path, s: &Snapshot, req: Request) -> Result<Review> {
-    let [path] = req.paths.as_slice() else {
-        return Err(STALE.into());
-    };
-    if !s
-        .files
+fn inspect(root: &Path, s: &Snapshot, paths: &[String]) -> Result<Vec<Option<String>>> {
+    let mut unique = std::collections::BTreeSet::new();
+    let index = git(root, &["ls-files", "--stage", "-z"])?;
+    let regular: std::collections::HashSet<_> = index
+        .split('\0')
+        .filter_map(|row| row.split_once('\t'))
+        .filter(|(meta, _)| meta.starts_with("100644 ") || meta.starts_with("100755 "))
+        .map(|(_, p)| p)
+        .collect();
+    paths
         .iter()
-        .any(|f| &f.path == path && !f.staged && f.status == "Modified")
-    {
-        return Err("Only unstaged edits to a tracked file can be discarded.".into());
-    }
-    let fingerprint = hash(&checked(root, path)?)?;
-    Ok(Review{title:"Discard this edit?".into(),detail:"KalaSetu will verify a recovery copy before restoring the last saved version. Find it under Backups on this computer.".into(),items:vec![path.clone()],paths:req.paths.clone(),request:req,fingerprint})
+        .map(|p| {
+            let i = s
+                .files
+                .binary_search_by(|f| f.path.cmp(p))
+                .map_err(|_| STALE)?;
+            let f = &s.files[i];
+            if f.staged || !regular.contains(p.as_str()) || !unique.insert(p) {
+                return Err(
+                    "Only unstaged edits and deletions of tracked regular files can be reverted."
+                        .into(),
+                );
+            }
+            // Never follow a replaced parent folder into another working tree.
+            let mut dir = root.to_path_buf();
+            for part in Path::new(p).components() {
+                dir.push(part);
+                if dir.is_symlink() {
+                    return Err("Cannot revert through a link.".into());
+                }
+            }
+            match f.status.as_str() {
+                "Modified" => hash(&checked(root, p)?).map(Some),
+                "Deleted" if !dir.try_exists().map_err(|_| STALE)? => Ok(None),
+                _ => Err(STALE.into()),
+            }
+        })
+        .collect()
 }
-pub(super) fn discard(root: &Path, review: &Review) -> Result<String> {
-    let path = &review.paths[0];
+pub(super) fn review(root: &Path, s: &Snapshot, req: Request) -> Result<Review> {
+    if req.paths.is_empty() {
+        return Err("Choose files to revert.".into());
+    }
+    let hashes = inspect(root, s, &req.paths)?;
+    let copies = hashes.iter().flatten().count();
+    let deleted = hashes.len() - copies;
+    Ok(Review {
+        title: format!("Revert {} to the last local version?", if hashes.len()==1 {"this file".into()} else {format!("{} files",hashes.len())}),
+        detail: format!("Modified files to copy to Backups before reverting: {copies}. Deleted files to bring back: {deleted}. Only the paths below will change. Saved versions and the server stay untouched."),
+        items:req.paths.clone(), paths:req.paths.clone(),
+        fingerprint:serde_json::to_string(&hashes).map_err(|e|e.to_string())?, request:req
+    })
+}
+fn backup(root: &Path, path: &str, expected: &str) -> Result<()> {
     let original = checked(root, path)?;
     let dir = folder(root)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -68,13 +106,13 @@ pub(super) fn discard(root: &Path, review: &Review) -> Result<String> {
         .open(&data)
         .and_then(|f| f.sync_all())
         .map_err(|e| e.to_string())?;
-    if hash(&data)? != review.fingerprint {
+    if hash(&data)? != expected {
         return Err(STALE.into());
     }
     let record = Backup {
         id: tmp.path().file_name().unwrap().to_string_lossy().into(),
-        path: path.clone(),
-        hash: review.fingerprint.clone(),
+        path: path.to_owned(),
+        hash: expected.to_owned(),
         created: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -86,21 +124,22 @@ pub(super) fn discard(root: &Path, review: &Review) -> Result<String> {
         .map_err(|e| e.to_string())?;
     drop(meta);
     let _ = tmp.keep();
-    if hash(&original)? != review.fingerprint
-        || git(root, &["rev-parse", "HEAD"])?.trim() != review.request.head
-        || !git(
-            root,
-            &[
-                "--literal-pathspecs",
-                "diff",
-                "--cached",
-                "--name-only",
-                "--",
-                path,
-            ],
-        )?
-        .is_empty()
-    {
+    Ok(())
+}
+pub(super) fn discard(root: &Path, review: &Review) -> Result<String> {
+    let hashes: Vec<Option<String>> =
+        serde_json::from_str(&review.fingerprint).map_err(|_| STALE)?;
+    for (path, hash) in review.paths.iter().zip(&hashes) {
+        if let Some(expected) = hash {
+            backup(root, path, expected)?;
+        }
+    }
+    // Revalidate the entire batch after large copies, before touching any working files.
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let file = temp.path().join("paths");
+    fs::write(&file, review.paths.join("\0")).map_err(|e| e.to_string())?;
+    let current = super::check(root, &review.request)?;
+    if inspect(root, &current, &review.paths)? != hashes {
         return Err(STALE.into());
     }
     git(
@@ -110,11 +149,14 @@ pub(super) fn discard(root: &Path, review: &Review) -> Result<String> {
             "restore",
             "--worktree",
             &format!("--source={}", review.request.head),
-            "--",
-            path,
+            "--pathspec-file-nul",
+            &format!("--pathspec-from-file={}", file.display()),
         ],
-    )?;
-    Ok("Edit discarded. A verified copy is available in Backups.".into())
+    )
+    .map_err(|e| {
+        format!("Check Changes and Backups. Git may have restored only some files. {e}")
+    })?;
+    Ok("Reverted to the last local version. Any replaced edits are in Backups.".into())
 }
 pub fn list(root: &Path) -> Result<Vec<Backup>> {
     let dir = folder(root)?;

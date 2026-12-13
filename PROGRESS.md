@@ -1,5 +1,15 @@
 # KalaSetu progress
 
+## 2026-12-13 · v0.4.1 Windows preview
+
+- Pull updates and Sync to server are always in the project toolbar. Grid and List sit beside the file count in Files. The sidebar Expert mode switch remembers the preferred vocabulary locally. Standard controls have Git tooltips.
+- Revert file, Revert selected and Revert all use an explicit path review. Rust verifies recovery copies and checks the full batch again before one literal-path worktree restore. Deleted tracked files can be brought back. Revert all spans searches and pages. New, staged and partially staged files stay untouched.
+- Passed the frontend check and 17 default Rust tests, including 65-file recovery, stale review rejection, literal names and preservation of unrelated and partially staged edits. Built the x64 executable and unsigned MSI. In the desktop app, checked both label modes, the file layout switch, single-file control and mixed-selection review. Selecting one modified file and one new file showed two files to save and one to revert. Canceled the review. Automated tests exercise the actual restore.
+
+### Limits and next reproducible test
+
+Revert operates on regular files in a working copy. A Git or disk failure during restore can leave a partial result. Check Changes and Backups before retrying. Revert does not undo published history. Next, in a disposable checkout with a tracked image and a deleted tracked file, edit the image, filter it out, choose Revert all and verify both paths appear. Confirm, then export the image from Backups under a new name and compare the bytes to the edit.
+
 ## 2026-12-13 · v0.4 Windows preview
 
 - Added GitHub and Gitea project browsing with Git Credential Manager, local account shortcuts and folder drop support. Users enter replacement Gitea tokens in a Windows prompt.

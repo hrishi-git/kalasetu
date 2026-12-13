@@ -68,21 +68,53 @@
   type Action = "save" | "update" | "share" | "lfs" | "join" | "discard";
   let accounts: Accounts;
   let studio: Studio;
-  let discardPath = "";
+  let discardPaths: string[] = [];
+  let skipped = 0;
+  let expert = localStorage.getItem("kalasetu.expert") === "true";
+  function toggleExpert() {
+    expert = !expert;
+    localStorage.setItem("kalasetu.expert", String(expert));
+  }
+  function canRevert(file: Entry) {
+    return !file.staged && ["Modified", "Deleted"].includes(file.status);
+  }
+  function revert(files: Entry[]) {
+    discardPaths = files.filter(canRevert).map((f) => f.path);
+    skipped = files.length - discardPaths.length;
+    if (discardPaths.length) start("discard");
+  }
   function joinFromBrowser(link: string) {
     if (busy || assetBusy) return;
     url = link;
     start("join");
     execute();
   }
-  const labels = {
-    save: "Save version",
-    share: "Share",
-    update: "Get updates",
-    lfs: "Enable large files",
-    join: "Join project",
-    discard: "Discard edit",
+  const gitLabels = {
+    save: "Commit",
+    share: "Push",
+    update: "Pull",
+    lfs: "Set up Git LFS",
+    join: "Clone",
+    discard: "Restore",
   };
+  const tips = {
+    save: "Git commit · Save selected changes locally",
+    share: "Git push · Review and send local commits to the server",
+    update: "Git pull --ff-only · Review incoming commits before updating",
+    lfs: "Git LFS install and track · Configure large files",
+    join: "Git clone · Download a working copy",
+    discard: "Git restore · Restore working files from HEAD after backup",
+  };
+  $: labels = expert
+    ? gitLabels
+    : {
+        save: "Save version",
+        share: "Sync to server",
+        update: "Pull updates",
+        lfs: "Enable large files",
+        join: "Join project",
+        discard: "Revert",
+      };
   let modal: HTMLDialogElement;
   let action: Action = "save";
   let review: { title: string; detail: string; items: string[] } | null = null;
@@ -192,7 +224,7 @@
           action,
           branch: project.branch,
           head: project.history[0]?.id ?? "",
-          paths: action === "discard" ? [discardPath] : picked,
+          paths: action === "discard" ? discardPaths : picked,
           message,
         },
       });
@@ -362,6 +394,9 @@
   }
 
   $: changes = project?.files.filter((f) => f.status !== "Unchanged") ?? [];
+  $: selectedChanges = changes.filter((f) => pickedSet.has(f.path));
+  $: revertSelected = selectedChanges.filter(canRevert).length;
+  $: revertAll = changes.filter(canRevert).length;
   $: query = filter.toLowerCase().trim();
   $: entries = (tab === "Changes" ? changes : (project?.files ?? [])).filter(
     (f) => f.path.toLowerCase().includes(query),
@@ -390,7 +425,12 @@
     KALASETU · {action === "join" ? "NEW PROJECT" : project?.name}
   </div>
   <h2>
-    {selecting ? "Choose files to share" : (review?.title ?? labels[action])}
+    {selecting
+      ? expert
+        ? "Commit changes before push"
+        : "Choose files to sync"
+      : (review && expert ? gitLabels[action] + " · " : "") +
+        (review?.title ?? labels[action])}
   </h2>
   {#if saved}<p class="saved">
       Saved on this computer. Sharing still needs confirmation.
@@ -415,6 +455,10 @@
   {:else}
     {#if review}
       <p>{review.detail}</p>
+      {#if action === "discard" && skipped}<p class="saved">
+          {skipped} ineligible {skipped === 1 ? "file stays" : "files stay"} untouched.
+          New and staged files are protected.
+        </p>{/if}
       {#if action === "share"}<p>
           All {review.items.length} pending versions below will be sent together,
           including earlier saves.
@@ -475,7 +519,9 @@
       />
     {:else if action === "save"}
       <p>
-        {picked.length} selected · Save locally first. Share when you’re ready.
+        {picked.length} selected · {expert
+          ? "Commit locally first. Push when ready."
+          : "Save locally first. Sync when you’re ready."}
       </p>
       <input
         class="field"
@@ -503,9 +549,15 @@
           on:click={reviewSelection}
           >{picked.length ? "Review files" : "Review saved versions"}</button
         >
-      {:else if review}<button class="primary" on:click={execute}
+      {:else if review}<button
+          class="primary"
+          class:reverting={action === "discard"}
+          title={tips[action]}
+          on:click={execute}
           >{sharing && action === "save"
-            ? "Save and review sharing"
+            ? expert
+              ? "Commit and review push"
+              : "Save and review sync"
             : labels[action]}</button
         >
       {:else if action === "join"}<button
@@ -556,8 +608,14 @@
           on:click={() => accounts.open()}
           ><Users size={18} />Browse Gitea and GitHub</button
         >
-        <button class="join" disabled={busy} on:click={() => start("join")}
-          ><FolderDown size={18} />Join project from a link</button
+        <button
+          class="join"
+          disabled={busy}
+          title={tips.join}
+          on:click={() => start("join")}
+          ><FolderDown size={18} />{expert
+            ? "Clone from URL"
+            : "Join project from a link"}</button
         >
         {#if recent.length}
           <div class="recent">
@@ -584,7 +642,7 @@
       </section>
       <footer>
         <img class="brand" src={brand} alt="TPlusPlus Interactive" /><span
-          >v0.4 · Desktop preview</span
+          >v0.4.1 · Desktop preview</span
         >
       </footer>
     </div>
@@ -617,29 +675,49 @@
           class="tab"
           class:active={tab === item.name}
           aria-pressed={tab === item.name}
+          title={item.name === "Changes"
+            ? "Git status"
+            : item.name === "History"
+              ? "Git log"
+              : "Working tree"}
           on:click={() => navigate(item.name)}
         >
-          <svelte:component this={item.icon} size={18} />{item.name}
+          <svelte:component this={item.icon} size={18} />{expert
+            ? { Changes: "Status", Files: "Working tree", History: "Log" }[
+                item.name
+              ]
+            : item.name}
           {#if item.name === "Changes"}<b>{changes.length}</b>{/if}
         </button>
       {/each}
-      <button class="tab" disabled={busy} on:click={() => start("update")}
-        ><CloudDownload size={18} />Get updates</button
-      >
-      <button class="tab" disabled={busy} on:click={() => start("share")}
-        ><CloudUpload size={18} />Share</button
-      >
       <div class="spacer"></div>
+      <button
+        class="tab expert"
+        role="switch"
+        aria-checked={expert}
+        on:click={toggleExpert}
+        title="Switch between artist-friendly labels and traditional Git terms"
+      >
+        <GitBranch size={18} />Expert mode<span class="switch"></span>
+      </button>
       <button
         class="tab"
         disabled={busy || !!assetBusy}
         on:click={() => accounts.open()}><Users size={18} />Accounts</button
       >
-      <button class="tab" disabled={busy} on:click={() => start("lfs")}
-        ><HardDrive size={18} />Enable large files</button
+      <button
+        class="tab"
+        title={tips.lfs}
+        disabled={busy}
+        on:click={() => start("lfs")}
+        ><HardDrive size={18} />{labels.lfs}</button
       >
-      <button class="tab" disabled={busy} on:click={() => start("join")}
-        ><FolderDown size={18} />Join project</button
+      <button
+        class="tab"
+        disabled={busy}
+        title={tips.join}
+        on:click={() => start("join")}
+        ><FolderDown size={18} />{labels.join}</button
       >
       <button class="tab" disabled={busy} on:click={() => scan(true)}
         ><FolderOpen size={18} />Open project</button
@@ -649,7 +727,13 @@
     <section class="content">
       <header>
         <div>
-          <h2>{tab}</h2>
+          <h2>
+            {expert
+              ? { Changes: "Status", Files: "Working tree", History: "Log" }[
+                  tab
+                ]
+              : tab}
+          </h2>
           <small
             >{busy
               ? "Reading project…"
@@ -661,13 +745,22 @@
               : ""}</small
           >
         </div>
-        {#if tab === "Files"}<button
-            class="secondary view"
-            on:click={() => (grid = !grid)}
-            >{#if grid}<List size={16} />List{:else}<LayoutGrid
-                size={16}
-              />Grid{/if}</button
-          >{/if}
+        <div class="transfers" role="group" aria-label="Server actions">
+          <button
+            class="secondary"
+            title={tips.update}
+            disabled={busy || !!assetBusy}
+            on:click={() => start("update")}
+            ><CloudDownload size={18} />{labels.update}</button
+          >
+          <button
+            class="primary"
+            title={tips.share}
+            disabled={busy || !!assetBusy}
+            on:click={() => start("share")}
+            ><CloudUpload size={18} />{labels.share}</button
+          >
+        </div>
         <label
           ><Search size={17} /><input
             type="search"
@@ -689,6 +782,7 @@
       {#key project.root}
         <Studio
           bind:this={studio}
+          {expert}
           root={project.root}
           head={project.history[0]?.id ?? ""}
           branch={project.branch}
@@ -721,9 +815,43 @@
       {:else}
         <div class="split">
           <div class="rows" bind:this={list}>
-            <div class="caption">
+            <div class="caption" class:stickyview={tab === "Files"}>
               {count.toLocaleString()}
-              {isHistory ? "version" : "file"}{count === 1 ? "" : "s"}
+              {isHistory ? (expert ? "commit" : "version") : "file"}{count === 1
+                ? ""
+                : "s"}
+              {#if tab === "Files"}
+                <div class="layouts" role="group" aria-label="File display">
+                  <button
+                    title="Grid view"
+                    aria-pressed={grid}
+                    on:click={() => (grid = true)}
+                    ><LayoutGrid size={15} />Grid</button
+                  >
+                  <button
+                    title="List view"
+                    aria-pressed={!grid}
+                    on:click={() => (grid = false)}
+                    ><List size={15} />List</button
+                  >
+                </div>
+              {:else if tab === "Changes"}
+                <div class="reverts">
+                  <button
+                    disabled={busy || !!assetBusy || !revertSelected}
+                    title={tips.discard + " · Checked files only"}
+                    on:click={() => revert(selectedChanges)}
+                    ><Undo size={14} />{labels.discard} selected ({revertSelected})</button
+                  >
+                  <button
+                    disabled={busy || !!assetBusy || !revertAll}
+                    title={tips.discard +
+                      " · All eligible changes across pages and searches"}
+                    on:click={() => revert(changes)}
+                    >{labels.discard} all ({revertAll})</button
+                  >
+                </div>
+              {/if}
             </div>
             {#if isHistory}
               {#each versions as v (v.id)}
@@ -750,9 +878,10 @@
                   >
                   <button
                     class="primary"
+                    title={tips.save}
                     disabled={busy || !picked.length}
                     on:click={() => start("save")}
-                    ><Save size={16} />Save version ({picked.length})</button
+                    ><Save size={16} />{labels.save} ({picked.length})</button
                   >
                 </div>
               {/if}
@@ -830,14 +959,13 @@
               {#if current.staged}<span class="tag">In Git’s staging area</span
                 >{/if}
               {#if current.from}<p>Previously {current.from}</p>{/if}
-              {#if current.status === "Modified" && !current.staged}
+              {#if canRevert(current)}
                 <button
                   class="secondary discard"
                   disabled={busy || !!assetBusy}
-                  on:click={() => {
-                    discardPath = current.path;
-                    start("discard");
-                  }}><Undo size={16} />Discard with backup</button
+                  title={tips.discard}
+                  on:click={() => revert([current])}
+                  ><Undo size={16} />{labels.discard} file</button
                 >
               {/if}
               {#if !["Deleted", "New", "Conflict"].includes(current.status)}
@@ -853,21 +981,29 @@
                     <button
                       class="secondary"
                       disabled={busy}
+                      title="Git LFS locks"
                       on:click={() => reservation(current.path, "check")}
-                      ><Lock size={16} />Check availability</button
+                      ><Lock size={16} />{expert
+                        ? "List LFS locks"
+                        : "Check availability"}</button
                     >
                     {#if lockPath === current.path && (!lockInfo || lockInfo.mine)}
                       <button
                         class="secondary"
                         disabled={busy}
+                        title={lockInfo ? "Git LFS unlock" : "Git LFS lock"}
                         on:click={() =>
                           reservation(
                             current.path,
                             lockInfo ? "unlock" : "lock",
                           )}
                         >{lockInfo
-                          ? "Release reservation"
-                          : "Reserve for editing"}</button
+                          ? expert
+                            ? "LFS unlock"
+                            : "Release reservation"
+                          : expert
+                            ? "LFS lock"
+                            : "Reserve for editing"}</button
                       >
                     {/if}
                   {/if}
