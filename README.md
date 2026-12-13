@@ -7,7 +7,7 @@
 
 KalaSetu brings together *kala* (art) and *setu* (bridge). We're building a desktop client that lets artists and developers work in the same Git project, each using tools they know.
 
-**v0.3 · Windows desktop preview** — Join a project, preview assets, reserve files, save local versions and share changes. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+**v0.4 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
 
 ## Share all changes
 
@@ -17,13 +17,21 @@ Describe the changes, choose **Review files**, then **Save and review sharing**.
 
 ## Try the preview
 
-Run `kalasetu.exe` with Git for Windows on your PATH and the WebView2 runtime installed. Choose **Open project** (Ctrl+O) and select a trusted local working copy. A subfolder works too. The app refreshes when you return to it or press F5.
+Install the Windows MSI or run `kalasetu.exe`. You'll need Git for Windows on your PATH and the WebView2 runtime. Include Git Credential Manager for account browsing and Git LFS for large files and reservations.
+
+Choose **Open project** (Ctrl+O) or drop a trusted project folder onto the window. A subfolder works too. The app refreshes when you return to it or press F5.
+
+To find a project online, choose **Browse Gitea and GitHub**. For GitHub, use your existing sign-in or **Sign in again** in a browser. For Gitea, enter your HTTPS server address and username. Choose **Use new token** to enter an access token in the Windows password prompt. Give it access to your profile and the repositories you need, including write access if you plan to share. Select a project and choose an empty folder. Forgetting an account shortcut leaves your Windows credentials in place.
+
+### Find and protect artwork
 
 - **Changes** shows files Git reports as new, modified, renamed, deleted, added or in conflict.
 - **Files** searches paths across tracked files and new files that Git has not ignored. PNG, JPEG, WebP, GIF and BMP files on disk have previews within resource limits.
 - **History** searches recent version titles, authors and commit IDs. Select a version to see its changed paths.
 - **Restore copy** saves a historical file under a new name. For deleted files, choose an earlier version containing the file.
 - **Check availability** queries the Git LFS server from a file preview. Reserve before editing and release after sharing. This requires a host with LFS locking support. Clients can ignore advisory locks.
+- **Auto-lock** is optional per checkout. KalaSetu requests reservations when it detects edits to supported tracked assets. Someone else may already be editing a file by then. After a verified share, it can release reservations it made if there are no newer edits. Manual reservations stay in place.
+- **Discard with backup** saves a local copy before undoing an eligible unstaged edit. Use **Backups** to recover it under a new name. These copies live in local Git metadata and won't travel with the project.
 - **Recent projects** stores six folder shortcuts locally. Removing a shortcut leaves the project intact. The app checks for changes every 12 seconds while visible.
 - **Grid** and **List** switch the asset layout. Transfer percentages appear when Git reports them. Retry rechecks the project before another upload.
 
@@ -33,7 +41,10 @@ Run `kalasetu.exe` with Git for Windows on your PATH and the WebView2 runtime in
 2. **Enable large files** configures Git LFS for this checkout after review. Install Git LFS first and check that your host supports it. Save the resulting `.gitattributes` to share the rules with teammates.
 3. In **Changes**, check the files you want, choose **Save version**, describe the change and review the list. Confirm to create a local commit. Your Git name and email must be configured.
 4. **Share** lists the destination and every saved version pending on this branch. Earlier local commits go too. After confirmation, KalaSetu pushes to the same branch name on `origin` and checks the remote tip.
-5. **Get updates** previews incoming versions. Save or move local changes first. If the histories diverge, resolve the merge in Git before continuing.
+5. **Check sync** refreshes the incoming and outgoing counts from the server. Until then, counts can reflect the last check. **Get updates** previews incoming versions. Save or move local changes first.
+6. If both sides have saved changes, choose **Compare versions**. For each competing edit, preview or export copies, then choose **Use my file** or **Use team file**. Each choice keeps the entire file. **Combine locally** creates a version with both histories. Review it before sharing. Complex conflicts may require help in Git.
+
+**Working offline?** Save versions locally and share when connected. After an interrupted share, reopen the project and check sync. KalaSetu checks whether the server received the version. If it's still outgoing, review and share again. Uploads never restart on their own.
 
 ## Build on Windows
 
@@ -44,13 +55,14 @@ npm.cmd ci
 npm.cmd run check
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 npm.cmd run tauri build -- --no-bundle
+npm.cmd run tauri build -- --bundles msi
 ```
 
-The executable is in `src-tauri/target/release/kalasetu.exe`. For live development use `npm.cmd run tauri dev`. See [progress and limitations](PROGRESS.md).
+The executable is in `src-tauri/target/release/kalasetu.exe` and the unsigned installer is in `src-tauri/target/release/bundle/msi/`. Packaging requires WiX tools, which Tauri can download. For live development use `npm.cmd run tauri dev`. See [progress and limitations](PROGRESS.md) for optional integration tests.
 
 ## Where we're headed
 
-Shared reviews, automatic recovery after interrupted transfers and more preview formats are planned.
+Shared reviews, more preview formats and further testing with studio teams are planned.
 
 Read the [development plan](PLAN.md) for the proposed architecture, milestones and pilot tests.
 

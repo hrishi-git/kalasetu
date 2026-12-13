@@ -1,5 +1,6 @@
 use super::*;
 mod locks;
+mod studio_tests;
 use std::fs;
 
 fn init(root: &Path) {

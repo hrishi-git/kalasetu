@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod repo;
+mod studio_ui;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use repo::{
     workflow::{self, Request, Review},
@@ -17,6 +18,8 @@ struct Project(
     Mutex<Option<PathBuf>>,
     Mutex<Option<Review>>,
     tauri::async_runtime::Mutex<()>,
+    Mutex<Option<workflow::reconcile::Plan>>,
+    Mutex<Option<PathBuf>>,
 );
 
 impl Project {
@@ -48,6 +51,7 @@ async fn choose(project: State<'_, Project>, app: tauri::AppHandle) -> Result<Op
     let snapshot = worker(move || repo::scan(folder.path())).await?;
     remember(&app, &snapshot.root);
     project.1.lock().unwrap().take();
+    project.3.lock().unwrap().take();
     *project.0.lock().unwrap() = Some(PathBuf::from(&snapshot.root));
     Ok(Some(snapshot))
 }
@@ -73,6 +77,7 @@ async fn join(
             .await?;
     remember(&app, &snapshot.root);
     project.1.lock().unwrap().take();
+    project.3.lock().unwrap().take();
     *project.0.lock().unwrap() = Some(PathBuf::from(&snapshot.root));
     Ok(Some(snapshot))
 }
@@ -113,7 +118,14 @@ async fn reservation(
 ) -> Result<Option<repo::assets::Reservation>> {
     let _lock = project.2.lock().await;
     let root = project.current()?;
-    worker(move || repo::assets::reserve(&root, &path, &action)).await
+    worker(move || {
+        let result = repo::assets::reserve(&root, &path, &action)?;
+        if action == "unlock" {
+            workflow::studio::forget_lock(&root, &path)?
+        }
+        Ok(result)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -182,6 +194,7 @@ async fn reopen(
     let snapshot = worker(move || repo::scan(Path::new(&root))).await?;
     remember(&app, &snapshot.root);
     project.1.lock().unwrap().take();
+    project.3.lock().unwrap().take();
     *project.0.lock().unwrap() = Some(PathBuf::from(&snapshot.root));
     Ok(snapshot)
 }
@@ -240,7 +253,38 @@ async fn preview(project: State<'_, Project>, path: String, small: bool) -> Resu
 fn main() {
     tauri::Builder::default()
         .manage(Project::default())
+        .on_webview_event(|webview, event| {
+            if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                if let [path] = paths.as_slice() {
+                    *webview.state::<Project>().4.lock().unwrap() = Some(path.clone());
+                    let _ = webview.eval("window.dispatchEvent(new Event('project-drop'))");
+                }
+            }
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                if let [path] = paths.as_slice() {
+                    *window.state::<Project>().4.lock().unwrap() = Some(path.clone());
+                    if let Some(webview) = window.get_webview_window("main") {
+                        let _ = webview.eval("window.dispatchEvent(new Event('project-drop'))");
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            studio_ui::open_drop,
+            studio_ui::profiles,
+            studio_ui::browse,
+            studio_ui::disconnect,
+            studio_ui::sync_status,
+            studio_ui::automatic,
+            studio_ui::reserve_edits,
+            studio_ui::backup_list,
+            studio_ui::backup_copy,
+            studio_ui::comparison,
+            studio_ui::side_image,
+            studio_ui::export_side,
+            studio_ui::resolve,
             choose,
             join,
             prepare,

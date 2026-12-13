@@ -25,8 +25,12 @@
     Lock,
     Undo2,
     Clock3,
+    Users,
+    Undo,
   } from "@lucide/svelte";
   import Preview from "./Preview.svelte";
+  import Accounts from "./Accounts.svelte";
+  import Studio from "./Studio.svelte";
   import logo from "../assets/kalasetu.svg";
   import brand from "../assets/tplusplus.png";
   import bridge from "../assets/bridge.svg";
@@ -61,13 +65,23 @@
     list: HTMLElement,
     updated = "";
   let details: Promise<string[]> = Promise.resolve([]);
-  type Action = "save" | "update" | "share" | "lfs" | "join";
+  type Action = "save" | "update" | "share" | "lfs" | "join" | "discard";
+  let accounts: Accounts;
+  let studio: Studio;
+  let discardPath = "";
+  function joinFromBrowser(link: string) {
+    if (busy || assetBusy) return;
+    url = link;
+    start("join");
+    execute();
+  }
   const labels = {
     save: "Save version",
     share: "Share",
     update: "Get updates",
     lfs: "Enable large files",
     join: "Join project",
+    discard: "Discard edit",
   };
   let modal: HTMLDialogElement;
   let action: Action = "save";
@@ -108,7 +122,12 @@
       if (project && !document.hidden && !assetBusy && !error)
         scan(false, "", true);
     }, 12000);
-    return () => clearInterval(timer);
+    const drop = () => scan(true, "", false, true);
+    window.addEventListener("project-drop", drop);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("project-drop", drop);
+    };
   });
   async function reservation(path: string, operation: string) {
     if (busy || assetBusy) return;
@@ -173,7 +192,7 @@
           action,
           branch: project.branch,
           head: project.history[0]?.id ?? "",
-          paths: picked,
+          paths: action === "discard" ? [discardPath] : picked,
           message,
         },
       });
@@ -218,8 +237,11 @@
         }
         if (action === "save") navigate("Changes");
       }
-      message = "";
-      picked = [];
+      if (action !== "discard") {
+        message = "";
+        picked = [];
+      }
+      lockPath = "";
       modal.close();
     } catch (e) {
       problem = String(e);
@@ -250,10 +272,15 @@
     limit = 60;
     if (list) list.scrollTop = 0;
   }
-  async function scan(open: boolean, root = "", quiet = false) {
+  async function scan(
+    open: boolean,
+    root = "",
+    quiet = false,
+    dropped = false,
+  ) {
     if (
       busy ||
-      modal?.open ||
+      document.querySelector("dialog[open]") ||
       (!open && !project) ||
       (open && assetBusy) ||
       (quiet && background)
@@ -267,10 +294,16 @@
     }
     try {
       const result = await invoke<Project | null>(
-        root ? "reopen" : open ? "choose" : "refresh",
+        dropped ? "open_drop" : root ? "reopen" : open ? "choose" : "refresh",
         { root },
       );
-      if (quiet && (before !== generation || busy || modal.open || assetBusy))
+      if (
+        quiet &&
+        (before !== generation ||
+          busy ||
+          document.querySelector("dialog[open]") ||
+          assetBusy)
+      )
         return;
       if (result) {
         if (quiet && JSON.stringify(project) === JSON.stringify(result)) return;
@@ -309,7 +342,7 @@
     }
   }
   function shortcut(e: KeyboardEvent) {
-    if (modal?.open) {
+    if (document.querySelector("dialog[open]")) {
       if (e.key === "F5" || (e.ctrlKey && ["o", "r"].includes(e.key)))
         e.preventDefault();
       return;
@@ -346,6 +379,7 @@
 </script>
 
 <svelte:window on:keydown={shortcut} on:focus={() => scan(false)} />
+<Accounts bind:this={accounts} join={joinFromBrowser} />
 <dialog
   bind:this={modal}
   on:cancel={(e) => {
@@ -452,6 +486,15 @@
       />
     {/if}
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+    {#if problem && (action === "share" || action === "update")}
+      <button
+        class="secondary"
+        on:click={() => {
+          modal.close();
+          studio?.load(true);
+        }}>Check sync and compare versions</button
+      >
+    {/if}
     <div class="actions">
       <button on:click={() => modal.close()}>Cancel</button>
       {#if selecting}<button
@@ -506,7 +549,13 @@
             ? "Opening…"
             : "Open project"}<ArrowRight size={19} /></button
         >
-        <small>Choose a trusted local Git folder <kbd>Ctrl O</kbd></small>
+        <small>Drop a trusted Git folder here or press <kbd>Ctrl O</kbd></small>
+        <button
+          class="secondary browse"
+          disabled={busy}
+          on:click={() => accounts.open()}
+          ><Users size={18} />Browse Gitea and GitHub</button
+        >
         <button class="join" disabled={busy} on:click={() => start("join")}
           ><FolderDown size={18} />Join project from a link</button
         >
@@ -535,7 +584,7 @@
       </section>
       <footer>
         <img class="brand" src={brand} alt="TPlusPlus Interactive" /><span
-          >v0.3 · Desktop preview</span
+          >v0.4 · Desktop preview</span
         >
       </footer>
     </div>
@@ -581,6 +630,11 @@
         ><CloudUpload size={18} />Share</button
       >
       <div class="spacer"></div>
+      <button
+        class="tab"
+        disabled={busy || !!assetBusy}
+        on:click={() => accounts.open()}><Users size={18} />Accounts</button
+      >
       <button class="tab" disabled={busy} on:click={() => start("lfs")}
         ><HardDrive size={18} />Enable large files</button
       >
@@ -632,6 +686,18 @@
           ><RefreshCw size={18} class={busy ? "spin" : ""} /></button
         >
       </header>
+      {#key project.root}
+        <Studio
+          bind:this={studio}
+          root={project.root}
+          head={project.history[0]?.id ?? ""}
+          branch={project.branch}
+          {generation}
+          disabled={busy || !!assetBusy}
+          refresh={() => scan(false)}
+          feedback={(s) => (notice = s)}
+        />
+      {/key}
       {#if !count}
         <div class="empty">
           <CircleCheck size={36} />
@@ -764,6 +830,16 @@
               {#if current.staged}<span class="tag">In Git’s staging area</span
                 >{/if}
               {#if current.from}<p>Previously {current.from}</p>{/if}
+              {#if current.status === "Modified" && !current.staged}
+                <button
+                  class="secondary discard"
+                  disabled={busy || !!assetBusy}
+                  on:click={() => {
+                    discardPath = current.path;
+                    start("discard");
+                  }}><Undo size={16} />Discard with backup</button
+                >
+              {/if}
               {#if !["Deleted", "New", "Conflict"].includes(current.status)}
                 <div class="reservation">
                   <div class="eyebrow">FILE RESERVATION</div>

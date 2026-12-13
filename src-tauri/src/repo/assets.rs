@@ -7,10 +7,11 @@ use std::{
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Reservation {
-    owner: String,
-    mine: bool,
+    pub owner: String,
+    pub mine: bool,
+    pub id: String,
 }
-fn parse_locks(output: &str, path: &str) -> Result<Option<Reservation>> {
+pub fn parse_locks(output: &str, path: &str) -> Result<Option<Reservation>> {
     let locks: serde_json::Value =
         serde_json::from_str(output).map_err(|_| "Cannot read the server's reservation list.")?;
     for key in ["ours", "theirs"] {
@@ -27,12 +28,38 @@ fn parse_locks(output: &str, path: &str) -> Result<Option<Reservation>> {
                     .unwrap_or("Another artist")
                     .to_owned(),
                 mine: key == "ours",
+                id: lock["id"].as_str().unwrap_or_default().into(),
             }));
         }
     }
     Ok(None)
 }
 
+pub fn verified(root: &Path) -> Result<String> {
+    let locks = git(
+        root,
+        &["lfs", "locks", "--remote=origin", "--verify", "--json"],
+    )
+    .map_err(|_| "Could not verify reservations. Check Git LFS, server support and sign-in.")?;
+    parse_locks(&locks, "")?;
+    Ok(locks)
+}
+pub fn release_auto(root: &Path, path: &str, id: &str) -> Result<()> {
+    let Some(lock) = parse_locks(&verified(root)?, path)? else {
+        return Ok(());
+    };
+    if !lock.mine || lock.id != id || id.is_empty() {
+        return Err("Owner changed.".into());
+    }
+    git(
+        root,
+        &["lfs", "unlock", "--remote=origin", &format!("--id={id}")],
+    )?;
+    if parse_locks(&verified(root)?, path)?.is_some() {
+        return Err("Still reserved.".into());
+    }
+    Ok(())
+}
 pub fn reserve(root: &Path, path: &str, action: &str) -> Result<Option<Reservation>> {
     let names = git(root, &["--literal-pathspecs", "ls-files", "-z", "--", path])?;
     if !names.split_terminator('\0').any(|p| p == path) {
@@ -82,6 +109,9 @@ pub fn restore(root: &Path, id: &str, path: &str, destination: &Path) -> Result<
     if !revision_files(root, id)?.iter().any(|p| p == path) {
         return Err("Select a file from this version.".into());
     }
+    materialize(root, id, path, destination)
+}
+pub(crate) fn materialize(root: &Path, id: &str, path: &str, destination: &Path) -> Result<()> {
     if destination.exists() {
         return Err("Choose a new filename to keep the existing file.".into());
     }

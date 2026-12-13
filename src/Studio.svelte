@@ -1,0 +1,485 @@
+<script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+  import {
+    ArrowDown,
+    ArrowUp,
+    Cloud,
+    CloudOff,
+    Lock,
+    ArchiveRestore,
+    RefreshCw,
+    GitMerge,
+    File,
+    Check,
+    X,
+  } from "@lucide/svelte";
+  import { onMount } from "svelte";
+  export let root: string;
+  export let head: string;
+  export let branch: string;
+  export let generation: number;
+  export let disabled: boolean;
+  export let refresh: () => Promise<void>;
+  export let feedback: (message: string) => void;
+  type Sync = {
+    branch: string;
+    head: string;
+    incoming: number | null;
+    outgoing: number | null;
+    pending: boolean;
+    automatic: boolean;
+    held: string[];
+    message: string;
+    online: boolean;
+  };
+  type Backup = { id: string; path: string; created: number };
+  type Plan = {
+    head: string;
+    remote: string;
+    branch: string;
+    incoming: string[];
+    conflicts: string[];
+  };
+  let state: Sync | null = null,
+    checking = false,
+    working = false;
+  let warning = "",
+    issue = "",
+    detail = "",
+    attempt = 0;
+  let panel: HTMLDialogElement;
+  let view: "merge" | "locks" | "backups" = "locks";
+  let backups: Backup[] = [],
+    plan: Plan | null = null;
+  let choices = new Map<string, string>(),
+    idx = 0;
+  let loaded = 0;
+  $: if (generation !== loaded) {
+    loaded = generation;
+    load(false);
+  }
+  $: divergence = !!state?.incoming && !!state?.outgoing;
+  $: path = plan?.conflicts[idx] ?? "";
+  $: images = path ? previews(path) : [];
+  async function previews(p: string) {
+    if (
+      !/\.(png|jpe?g|webp|bmp|gif|txt|md|ini|json|toml|ya?ml|csv|xml|gd|cs|rs|cpp|h|js|ts|py)$/i.test(
+        p,
+      )
+    )
+      return [];
+    return Promise.all(
+      [true, false].map((mine) =>
+        invoke<string>("side_image", { mine, path: p }).catch(() => ""),
+      ),
+    );
+  }
+  let copyMessage = "";
+  async function exportSide(mine: boolean) {
+    working = true;
+    issue = copyMessage = "";
+    try {
+      if (await invoke<boolean>("export_side", { path, mine }))
+        copyMessage = "Saved a separate copy.";
+    } catch (e) {
+      issue = String(e);
+    } finally {
+      working = false;
+    }
+  }
+  export async function load(fresh: boolean) {
+    const id = ++attempt;
+    checking = true;
+    try {
+      let next = await invoke<Sync>("sync_status", { fresh });
+      if (id !== attempt) return;
+      if (next.pending && !fresh && !state?.pending)
+        next = await invoke<Sync>("sync_status", { fresh: true });
+      if (id !== attempt) return;
+      if (
+        next.automatic &&
+        !working &&
+        !document.querySelector("dialog[open]")
+      ) {
+        try {
+          const notices = await invoke<string[]>("reserve_edits", {
+            expected: root,
+          });
+          if (id !== attempt) return;
+          if (notices.length) {
+            next.held = (
+              await invoke<Sync>("sync_status", { fresh: false })
+            ).held;
+            detail = notices.join(" · ");
+          }
+        } catch (e) {
+          detail = "Automatic reservation failed. " + String(e);
+        }
+      }
+      if (id !== attempt) return;
+      state = next;
+      warning = next.message;
+    } catch (e) {
+      if (id === attempt) {
+        warning = String(e);
+        state = null;
+      }
+    } finally {
+      if (id === attempt) checking = false;
+    }
+  }
+  onMount(() => {
+    const timer = setInterval(() => {
+      if (
+        !disabled &&
+        !checking &&
+        !working &&
+        !document.hidden &&
+        !document.querySelector("dialog[open]") &&
+        state?.online
+      )
+        load(true);
+    }, 90000);
+    return () => {
+      clearInterval(timer);
+      attempt++;
+    };
+  });
+  async function show(which: typeof view) {
+    copyMessage = "";
+    view = which;
+    issue = "";
+    plan = null;
+    choices = new Map();
+    idx = 0;
+    panel.showModal();
+    working = true;
+    try {
+      if (view === "backups") backups = await invoke("backup_list");
+      if (view === "merge") plan = await invoke("comparison", { branch, head });
+    } catch (e) {
+      issue = String(e);
+    } finally {
+      working = false;
+    }
+  }
+  async function apply(id = "") {
+    working = true;
+    issue = "";
+    try {
+      if (view === "locks") {
+        await invoke("automatic", { on: !state?.automatic });
+        detail = "";
+      } else if (view === "backups") {
+        if (!(await invoke<boolean>("backup_copy", { id }))) return;
+        feedback("Recovered a separate copy.");
+      } else {
+        feedback(
+          await invoke<string>("resolve", {
+            choices: Object.fromEntries(choices),
+          }),
+        );
+      }
+      panel.close();
+      working = false;
+      if (view === "locks") await load(false);
+      else await refresh();
+    } catch (e) {
+      issue = String(e);
+    } finally {
+      working = false;
+    }
+  }
+</script>
+
+<div class="studio">
+  <div class="strip">
+    <button
+      title="Fetch server status without changing working files"
+      class="sync"
+      disabled={checking || disabled}
+      on:click={() => load(true)}
+    >
+      {#if checking}<RefreshCw size={15} class="spin" />Checking…
+      {:else if state?.online}<Cloud size={16} />Checked
+      {:else}<CloudOff size={16} />Check sync{/if}
+    </button>
+    <span
+      title={state?.online ? "Last server check" : "Cached from this computer"}
+      ><ArrowDown size={15} />{state?.incoming ?? "–"} incoming</span
+    >
+    <span
+      title={state?.online ? "Last server check" : "Cached from this computer"}
+      ><ArrowUp size={15} />{state?.outgoing ?? "–"} outgoing</span
+    >
+    {#if !state?.online && state?.incoming != null}<small>Cached</small>{/if}
+    <div class="space"></div>
+    <button
+      class:on={state?.automatic}
+      disabled={disabled || checking}
+      on:click={() => show("locks")}
+      ><Lock size={15} />Auto-lock {state?.automatic ? "on" : "off"}</button
+    >
+    <button {disabled} on:click={() => show("backups")}
+      ><ArchiveRestore size={16} />Backups</button
+    >
+  </div>
+  {#if divergence || state?.pending || warning || detail}
+    <div class="info" role="status">
+      <span
+        >{state?.pending ? "Share unverified. " : ""}{divergence
+          ? "You and the team both saved changes. "
+          : ""}{warning}
+        {detail}</span
+      >
+      {#if divergence}<button
+          disabled={disabled || checking}
+          on:click={() => show("merge")}
+          ><GitMerge size={15} />Compare versions</button
+        >{/if}
+      {#if warning || detail}<button
+          aria-label="Dismiss sync message"
+          on:click={() => {
+            detail = "";
+            warning = "";
+          }}><X size={14} /></button
+        >{/if}
+    </div>
+  {/if}
+</div>
+<dialog
+  class:wide={view === "merge"}
+  bind:this={panel}
+  on:cancel={(e) => {
+    if (working) e.preventDefault();
+  }}
+>
+  <div class="eyebrow">KALASETU · {branch}</div>
+  <h2>
+    {view === "merge"
+      ? "Combine versions"
+      : view === "locks"
+        ? "Automatic reservations"
+        : "Recover discarded edits"}
+  </h2>
+  {#if working}
+    <p>Checking files…</p>
+    <progress aria-label="Working"></progress>
+  {:else if view === "locks"}
+    <p>
+      When KalaSetu detects edits to a tracked image, scene, model or audio
+      file, it can request a Git LFS lock. Availability depends on your server.
+      Another artist may already be editing when the request arrives.
+    </p>
+    <p>
+      Automatic reservations are released once the changes are verified on the
+      server and the file has no newer local edits. Manual locks stay yours
+      until you release them.
+    </p>
+    {#if state?.held.length}<h4>Automatic reservations</h4>
+      {#each state.held as held}<div class="path">{held}</div>{/each}{/if}
+  {:else if view === "backups"}
+    <p>Backups stay in this local checkout. Recover a copy under a new name.</p>
+    <div class="review">
+      {#each backups as item}
+        <div class="backup">
+          <div>
+            {item.path}<small
+              >{new Date(item.created * 1000).toLocaleString()}</small
+            >
+          </div>
+          <button class="secondary" on:click={() => apply(item.id)}
+            >Recover copy</button
+          >
+        </div>
+      {:else}<p>No discarded edits yet.</p>{/each}
+    </div>
+  {:else if plan}
+    <p>
+      Both originals stay in History. Only your local project changes. Share the
+      combined version when ready.
+    </p>
+    <details>
+      <summary
+        >{plan.incoming.length} incoming version{plan.incoming.length === 1
+          ? ""
+          : "s"}</summary
+      >
+      <div class="review">
+        {#each plan.incoming as v}<div class="path">{v}</div>{/each}
+      </div>
+    </details>
+    {#if path}
+      <div class="step">
+        <button disabled={!idx} on:click={() => idx--}>Previous</button><b
+          >{idx + 1} of {plan.conflicts.length}</b
+        ><button
+          disabled={idx + 1 === plan.conflicts.length}
+          on:click={() => idx++}>Next</button
+        >
+      </div>
+      <h3>{path}</h3>
+      <div class="sides">
+        {#each ["mine", "team"] as side, i}
+          <button
+            class:chosen={choices.get(path) === side}
+            on:click={() => {
+              choices = new Map(choices).set(path, side);
+            }}
+          >
+            {#await images}<p>Loading…</p>{:then pair}
+              {#if pair[i]?.startsWith("text:")}<pre>{pair[i].slice(
+                    5,
+                  )}</pre>{:else if pair[i]}<img
+                  src={pair[i]}
+                  alt={side}
+                />{:else}<File size={32} /><small>Preview unavailable</small
+                >{/if}
+            {/await}
+            <small>{(i === 0 ? plan.head : plan.remote).slice(0, 9)}</small>
+            <strong
+              >{#if choices.get(path) === side}<Check size={16} />{/if}{i === 0
+                ? "Use my file"
+                : "Use team file"}</strong
+            >
+          </button>
+        {/each}
+      </div>
+      <div class="step">
+        <button class="secondary" on:click={() => exportSide(true)}
+          >Save my copy</button
+        ><button class="secondary" on:click={() => exportSide(false)}
+          >Save team copy</button
+        >
+      </div>
+      {#if copyMessage}<p>{copyMessage}</p>{/if}
+    {:else}<p>The changes affect separate files and can be combined.</p>{/if}
+  {/if}
+  {#if issue}<p class="problem" role="alert">{issue}</p>{/if}
+  <div class="actions">
+    <button disabled={working} on:click={() => panel.close()}>Close</button>
+    {#if view === "locks"}<button
+        class="primary"
+        disabled={working}
+        on:click={() => apply()}
+        >{state?.automatic ? "Turn off" : "Enable for this project"}</button
+      >
+    {:else if view === "merge" && plan}<button
+        class="primary"
+        disabled={working || choices.size !== plan.conflicts.length}
+        on:click={() => apply()}>Combine locally</button
+      >{/if}
+  </div>
+</dialog>
+
+<style>
+  .studio {
+    background: #191b20;
+    border-bottom: 1px solid #303138;
+    min-width: 0;
+  }
+  .strip,
+  .strip span,
+  .info,
+  .backup,
+  .step,
+  .sides strong {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .strip,
+  .info {
+    padding: 6px 18px;
+    font-size: 13px;
+    flex-wrap: wrap;
+  }
+  .strip span {
+    color: #c3c5cd;
+    margin: 0 5px;
+  }
+  .strip button,
+  .info button {
+    font-size: 13px;
+    gap: 6px;
+    padding: 8px;
+  }
+  .strip .sync {
+    color: var(--gold);
+  }
+  .strip .on {
+    color: #84dfae;
+  }
+  .space {
+    flex: 1;
+  }
+  .info {
+    background: #32291b;
+    color: #ffda84;
+    max-height: 86px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  .info span {
+    flex: 1;
+    min-width: 150px;
+  }
+  .info button {
+    border: 1px solid #665632;
+  }
+  .wide {
+    width: min(730px, 91vw);
+  }
+  .sides {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin: 18px 0;
+  }
+  .sides button {
+    min-width: 0;
+    background: #15161a;
+    min-height: 145px;
+    flex-direction: column;
+    justify-content: center;
+    border: 2px solid #454650;
+  }
+  pre {
+    width: 100%;
+    height: 23vh;
+    overflow: auto;
+    text-align: left;
+    font-size: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .sides button.chosen {
+    border-color: var(--gold);
+    color: var(--gold);
+  }
+  .sides img {
+    width: 100%;
+    height: 23vh;
+    object-fit: contain;
+  }
+  .backup,
+  .step {
+    justify-content: space-between;
+    padding: 10px 0;
+  }
+  .backup button {
+    flex: none;
+  }
+  .backup small {
+    display: block;
+    margin-top: 5px;
+  }
+  summary {
+    cursor: pointer;
+    color: var(--gold);
+  }
+  dialog p,
+  details {
+    margin: 14px 0;
+  }
+</style>

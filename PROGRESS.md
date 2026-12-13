@@ -1,5 +1,32 @@
 # KalaSetu progress
 
+## 2026-12-13 · v0.4 Windows preview
+
+- Added GitHub and Gitea project browsing with Git Credential Manager, local account shortcuts and folder drop support. Users enter replacement Gitea tokens in a Windows prompt.
+- Check sync shows incoming and outgoing versions. Interrupted shares leave a local record so the next check can verify whether the server received the version. A new upload requires review.
+- Auto-lock requests Git LFS reservations for supported modified assets and tracks which ones KalaSetu may release after a verified share. Discard with backup protects eligible unstaged edits and offers recovery as a separate file.
+- Compare versions uses a temporary index for clean, diverging branches. Artists can preview images or limited text, export either side and choose whole files before combining locally. Both parents remain in history.
+
+### Windows checks
+
+Passed the frontend check, 15 default Rust tests and three opt-in checks covering a public clone, authenticated GitHub listing and a loopback LFS server. Built the standalone executable and x64 MSI. Administrative extraction produced the same executable except for the three-byte Tauri bundle marker. Installation and uninstall still need a clean Windows test.
+
+In a temporary two-copy desktop test, choosing the team image produced a two-parent version with the expected image bytes. The remote stayed unchanged. After reopening, sync showed zero incoming and two outgoing versions. The empty Backups screen was checked in the desktop app. Automated tests cover discard and recovery, interrupted sharing and lock ownership.
+
+Run the README checks first. With a saved GitHub sign-in, set `KALASETU_TEST_LOGIN` to the GitHub username and run the following in PowerShell.
+
+```powershell
+cargo test --locked --manifest-path src-tauri/Cargo.toml -- --ignored --skip gitea_listing
+```
+
+For the separate read-only Gitea check, set `KALASETU_GITEA_URL` and `KALASETU_GITEA_LOGIN` to the HTTPS server and username after connecting in the app. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml gitea_listing -- --ignored`. Keep credentials in Git Credential Manager.
+
+### Limits and next reproducible test
+
+The live Gitea version endpoint responded, but the saved sign-in returned HTTP 401. Authenticated Gitea browsing and live two-user locks remain unverified. Use a disposable LFS-enabled project and two test accounts. Connect with fresh credentials, join in separate folders, enable Auto-lock in one, edit a tracked PSD and verify the second account sees the reservation. Save offline, reconnect, share and verify the second account can reserve the file. Repeat with a manual reservation and confirm it stays held.
+
+Auto-lock detects edits after they happen. Retry checks the server before a new upload and does not resume individual bytes. Renames, delete/edit conflicts, special file modes and existing merges may require Git. The local merge uses Git commit-tree, so ordinary commit hooks do not run for it. Backups consume local space. Folder drop, replacement credentials and conflict export still need hands-on testing. Builds are unsigned.
+
 ## 2026-12-13 · v0.3 Windows preview
 
 - Share and Changes select all changed paths across pagination and filters. Share offers a local save followed by a separate review of all pending commits.

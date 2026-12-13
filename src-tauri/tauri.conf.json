@@ -1,6 +1,6 @@
 {
   "productName": "KalaSetu",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "com.tplusplus.kalasetu",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -23,5 +23,11 @@
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
     }
   },
-  "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
+  "bundle": {
+    "active": true,
+    "useLocalToolsDir": true,
+    "publisher": "TPlusPlus Interactive",
+    "targets": ["msi"],
+    "icon": ["icons/icon.ico", "icons/icon.png"]
+  }
 }

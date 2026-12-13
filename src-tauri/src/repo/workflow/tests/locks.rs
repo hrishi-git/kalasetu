@@ -11,8 +11,8 @@ fn reservation_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     init(root);
-    fs::write(root.join("art.txt"), "sample").unwrap();
-    do_it(root, "save", &["art.txt"]).unwrap();
+    fs::write(root.join("art.png"), "sample").unwrap();
+    do_it(root, "save", &["art.png"]).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     git(
@@ -27,7 +27,7 @@ fn reservation_roundtrip() {
     .unwrap();
     git(root, &["config", "credential.helper", ""]).unwrap();
     let server = std::thread::spawn(move || {
-        let lock = r#"{"id":"1","path":"art.txt","owner":{"name":"Test"},"locked_at":"2026-01-01T00:00:00Z"}"#;
+        let lock = r#"{"id":"1","path":"art.png","owner":{"name":"Test"},"locked_at":"2026-01-01T00:00:00Z"}"#;
         let mut held = false;
         for socket in listener.incoming() {
             let mut socket = socket.unwrap();
@@ -68,8 +68,19 @@ fn reservation_roundtrip() {
     });
     let check = git(root, &["lfs", "locks", "--verify", "--json"]).unwrap();
     eprintln!("Empty reservation response: {check}");
-    assert!(reserve(root, "art.txt", "lock").unwrap().is_some());
-    assert!(reserve(root, "art.txt", "unlock").unwrap().is_none());
+    assert!(reserve(root, "art.png", "lock").unwrap().is_some());
+    assert!(reserve(root, "art.png", "unlock").unwrap().is_none());
+    studio::configure(root, true).unwrap();
+    let old = request(root, "save", &[]).head;
+    fs::write(root.join("art.png"), "edit").unwrap();
+    assert_eq!(studio::reserve_edits(root).unwrap().len(), 1);
+    do_it(root, "save", &["art.png"]).unwrap();
+    let head = request(root, "save", &[]).head;
+    studio::mark(root, "main", &head).unwrap();
+    assert!(studio::complete(root, "main", &old).is_err());
+    assert!(reserve(root, "art.png", "check").unwrap().is_some());
+    studio::complete(root, "main", &head).unwrap();
+    assert!(reserve(root, "art.png", "check").unwrap().is_none());
     std::net::TcpStream::connect(address)
         .unwrap()
         .write_all(b"STOP\n")

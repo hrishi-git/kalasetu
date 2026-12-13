@@ -357,12 +357,12 @@ aside .brand {
 }
 .content {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   min-width: 0;
   height: 100vh;
 }
 header {
-  padding: 22px 28px;
+  padding: 17px 26px;
   border-bottom: 1px solid var(--line);
 }
 h2 {
@@ -685,5 +685,35 @@ dialog .savebar {
 @keyframes rotate {
   to {
     transform: rotate(360deg);
+  }
+}
+.intro .browse {
+  margin-top: 18px;
+  padding: 12px 16px;
+}
+.intro .join {
+  margin-top: 4px;
+}
+.discard {
+  margin-top: 14px;
+}
+.workspace aside .tab {
+  padding: 10px;
+}
+@media (max-height: 710px) {
+  .workspace aside .tab {
+    padding: 7px 10px;
+  }
+  .workspace aside .wordmark {
+    margin-bottom: 10px;
+  }
+  .intro .eyebrow {
+    font-size: 10px;
+  }
+  .intro .browse {
+    margin-top: 12px;
+  }
+  .intro .join {
+    margin-top: 0;
   }
 }

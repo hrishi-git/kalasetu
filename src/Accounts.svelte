@@ -1,0 +1,264 @@
+<script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+  import {
+    FolderDown,
+    Lock,
+    Server,
+    X,
+    ArrowLeft,
+    UserRound,
+    Search,
+    Github,
+  } from "@lucide/svelte";
+  export let join: (url: string) => void;
+  type Account = { server: string; login: string };
+  type Link = { full_name: string; clone_url: string; private: boolean };
+  type Page = { account: Account; repos: Link[]; more: boolean };
+  let dialog: HTMLDialogElement;
+  let list: Account[] = [];
+  let server = "",
+    login = "",
+    problem = "",
+    query = "",
+    busy = false,
+    github = false;
+  let results: Page | null = null;
+  let number = 1;
+  function select(account: Account) {
+    github = account.server === "https://github.com";
+    server = account.server;
+    login = account.login;
+    problem = "";
+    results = null;
+    query = "";
+  }
+  export async function open() {
+    if (dialog.open) return;
+    dialog.showModal();
+    list = await invoke<Account[]>("profiles");
+    select(list[0] ?? { server: "", login: "" });
+  }
+  async function browse(page: number, reconnect = false) {
+    busy = true;
+    problem = "";
+    try {
+      results = await invoke<Page>("browse", {
+        account: {
+          server: server.trim().replace(/\/$/, ""),
+          login: login.trim(),
+        },
+        page,
+        reconnect,
+      });
+      query = "";
+      number = page;
+      login = results.account.login;
+      list = await invoke("profiles");
+    } catch (e) {
+      problem = String(e);
+    } finally {
+      busy = false;
+    }
+  }
+  async function forget(account: Account) {
+    list = await invoke("disconnect", { account });
+    select(list[0] ?? { server: "", login: "" });
+  }
+</script>
+
+<dialog
+  bind:this={dialog}
+  on:cancel={(e) => {
+    if (busy) e.preventDefault();
+  }}
+>
+  <div class="top">
+    <span class="eyebrow">KALASETU · ACCOUNTS</span><button
+      disabled={busy}
+      aria-label="Close accounts"
+      on:click={() => dialog.close()}><X size={17} /></button
+    >
+  </div>
+  {#if busy}
+    <h2>Connecting to {github ? "GitHub" : "Gitea"}…</h2>
+    <p>Complete sign-in in Git Credential Manager if prompted.</p>
+    <progress aria-label="Loading projects"></progress>
+  {:else if results}
+    <button class="back" on:click={() => (results = null)}
+      ><ArrowLeft size={15} />Accounts</button
+    >
+    <h2>Join a project</h2>
+    <p>{login} · {server}</p>
+    <label
+      ><Search size={16} /><input
+        aria-label="Filter projects"
+        placeholder="Filter this page"
+        bind:value={query}
+      /></label
+    >
+    <div class="projects">
+      {#each results.repos.filter((r) => r.full_name
+          .toLowerCase()
+          .includes(query.trim().toLowerCase())) as repo}
+        <button
+          class="repo"
+          title={repo.clone_url}
+          on:click={() => {
+            dialog.close();
+            join(repo.clone_url);
+          }}
+          ><FolderDown size={17} /><span>{repo.full_name}</span
+          >{#if repo.private}<Lock size={14} />{/if}<b>Join</b></button
+        >
+      {:else}<p>No matching projects on this page.</p>{/each}
+    </div>
+    <div class="top">
+      <button disabled={number === 1} on:click={() => browse(number - 1)}
+        >Previous</button
+      ><small>Page {number}</small><button
+        disabled={!results.more}
+        on:click={() => browse(number + 1)}>Next</button
+      >
+    </div>
+  {:else}
+    <h2>Find your projects</h2>
+    {#if list.length}
+      <div class="profiles">
+        {#each list as account}
+          <div class="top">
+            <button class="profile" on:click={() => select(account)}
+              ><UserRound size={15} />{account.login || "Studio server"} · {account.server}</button
+            ><button
+              title="Forget shortcut only"
+              aria-label="Forget account shortcut"
+              on:click={() => forget(account)}><X size={15} /></button
+            >
+          </div>
+        {/each}
+      </div>
+    {/if}
+    <div class="providers">
+      <button
+        class:active={!github}
+        on:click={() =>
+          select(
+            list.find((p) => p.server !== "https://github.com") ?? {
+              server: "",
+              login: "",
+            },
+          )}><Server size={17} />Gitea</button
+      >
+      <button
+        class:active={github}
+        on:click={() =>
+          select(
+            list.find((p) => p.server === "https://github.com") ?? {
+              server: "https://github.com",
+              login: "",
+            },
+          )}><Github size={17} />GitHub</button
+      >
+    </div>
+    <form on:submit|preventDefault={() => browse(1)}>
+      {#if !github}
+        <label for="host">Server address</label>
+        <input
+          class="field"
+          id="host"
+          type="url"
+          required
+          placeholder="https://git.studio.example"
+          bind:value={server}
+        />
+      {/if}
+      <label for="login">Username {github ? "(optional)" : ""}</label>
+      <input
+        class="field"
+        id="login"
+        placeholder="Your account name"
+        required={!github}
+        bind:value={login}
+      />
+      <p>
+        {github
+          ? "Use your GitHub account in Git Credential Manager."
+          : "If Git Credential Manager asks for a password, use your Gitea access token with access to your profile and repositories."}
+      </p>
+      <div class="actions">
+        <button
+          type="button"
+          disabled={!github && (!login.trim() || !server.trim())}
+          on:click={() => browse(1, true)}
+          >{github ? "Sign in again" : "Use new token"}</button
+        >
+        <button class="primary" type="submit">Connect and browse</button>
+      </div>
+    </form>
+    <small>Forgetting a shortcut leaves Windows credentials in place.</small>
+  {/if}
+  {#if problem}<p role="alert" class="problem">{problem}</p>{/if}
+</dialog>
+
+<style>
+  .top,
+  .providers {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .providers {
+    gap: 8px;
+    margin: 18px 0;
+    background: #141519;
+    padding: 5px;
+    border-radius: 12px;
+  }
+  .providers button {
+    justify-content: center;
+    flex: 1;
+  }
+  .profile {
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .profiles {
+    max-height: 104px;
+    overflow: auto;
+  }
+  .projects {
+    max-height: 40vh;
+    overflow: auto;
+  }
+  .repo {
+    width: 100%;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
+  }
+  .repo span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .repo b {
+    margin-left: auto;
+    color: var(--gold);
+  }
+  form label {
+    background: none;
+    border: 0;
+    padding: 0;
+  }
+  form input.field {
+    margin: 7px 0 14px;
+  }
+  .actions {
+    margin: 16px 0;
+  }
+  .back {
+    padding-left: 0;
+    color: var(--muted);
+  }
+  p {
+    font-size: 13px;
+    margin: 10px 0;
+  }
+</style>

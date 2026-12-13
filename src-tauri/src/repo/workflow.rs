@@ -1,4 +1,7 @@
 use super::{git, run, scan, Result, Snapshot};
+pub mod reconcile;
+pub mod recovery;
+pub mod studio;
 #[cfg(test)]
 mod tests;
 use serde::{Deserialize, Serialize};
@@ -223,6 +226,9 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
     if req.action == "save" {
         return draft(root, &s, &req);
     }
+    if req.action == "discard" {
+        return recovery::review(root, &s, req);
+    }
     if req.action == "lfs" {
         if s.files
             .iter()
@@ -278,9 +284,17 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
         } else {
             (&req.head, &remote)
         };
-        git(root,&["merge-base","--is-ancestor",old,new]).map_err(|_| if share {
-            "There are remote changes. Get updates first. Diverged branches need a manual merge."
-        } else {"Local versions are ahead or diverged. Share first or resolve the branches in Git."})?;
+        if git(root, &["merge-base", "--is-ancestor", old, new]).is_err() {
+            if git(root, &["merge-base", "--is-ancestor", new, old]).is_err() {
+                return Err("You and the team both saved changes. Check sync, then choose Compare versions.".into());
+            }
+            return Err(if share {
+                "Get the team's updates before sharing."
+            } else {
+                "Your saved versions are ahead. Choose Share to publish them."
+            }
+            .into());
+        }
     }
     let range = if remote.is_empty() {
         req.head.clone()
@@ -338,6 +352,7 @@ pub fn confirm(root: &Path, review: Review) -> Result<String> {
         return Err(STALE.into());
     }
     match req.action.as_str() {
+        "discard" => recovery::discard(root, &review),
         "save" => {
             git(root, &["var", "GIT_AUTHOR_IDENT"])
                 .map_err(|_| "Set your Git name and email before saving.")?;
@@ -360,6 +375,7 @@ pub fn confirm(root: &Path, review: Review) -> Result<String> {
         "share" => {
             let reference = format!("refs/heads/{}", req.branch);
             let target = format!("{}:{}", req.head, reference);
+            studio::mark(root, &req.branch, &req.head)?;
             git(
                 root,
                 &[
@@ -372,11 +388,12 @@ pub fn confirm(root: &Path, review: Review) -> Result<String> {
                     "origin",
                     &target,
                 ],
-            )?;
+            ).map_err(|e|format!("Upload unverified. Your local version is saved. Check sync before retrying. {e}"))?;
             if tip(root, &reference).ok().as_deref() != Some(req.head.as_str()) {
                 return Err("Upload finished but the remote version could not be verified. Check before retrying.".into());
             }
-            Ok("Shared and verified on the server.".into())
+            Ok(studio::complete(root, &req.branch, &req.head)
+                .unwrap_or_else(|e| format!("Upload verified. Check reservations. {e}")))
         }
         "update" => {
             git(
