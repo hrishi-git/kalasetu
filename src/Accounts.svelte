@@ -10,7 +10,9 @@
     Search,
     Github,
   } from "@lucide/svelte";
-  export let join: (url: string) => void;
+  export let join: (url: string, account: Account, workspace: string) => void;
+  export let linked: (workspace: string, account: Account) => Promise<void>;
+  let workspace = "";
   type Account = { server: string; login: string };
   type Link = { full_name: string; clone_url: string; private: boolean };
   type Page = { account: Account; repos: Link[]; more: boolean };
@@ -32,11 +34,12 @@
     results = null;
     query = "";
   }
-  export async function open() {
+  export async function open(preferred?: Account, target = "") {
     if (dialog.open) return;
+    workspace = target;
     dialog.showModal();
     list = await invoke<Account[]>("profiles");
-    select(list[0] ?? { server: "", login: "" });
+    select(preferred ?? list[0] ?? { server: "", login: "" });
   }
   async function browse(page: number, reconnect = false) {
     busy = true;
@@ -50,11 +53,13 @@
         page,
         reconnect,
       });
+      if (workspace && page === 1) await linked(workspace, results.account);
       query = "";
       number = page;
       login = results.account.login;
       list = await invoke("profiles");
     } catch (e) {
+      results = null;
       problem = String(e);
     } finally {
       busy = false;
@@ -87,7 +92,7 @@
     <button class="back" on:click={() => (results = null)}
       ><ArrowLeft size={15} />Accounts</button
     >
-    <h2>Join a project</h2>
+    <h2>{workspace ? "Join a project in " + workspace : "Join a project"}</h2>
     <p>{login} · {server}</p>
     <label
       ><Search size={16} /><input
@@ -105,7 +110,7 @@
           title={repo.clone_url}
           on:click={() => {
             dialog.close();
-            join(repo.clone_url);
+            if (results) join(repo.clone_url, results.account, workspace);
           }}
           ><FolderDown size={17} /><span>{repo.full_name}</span
           >{#if repo.private}<Lock size={14} />{/if}<b>Join</b></button
@@ -122,6 +127,16 @@
     </div>
   {:else}
     <h2>Find your projects</h2>
+    {#if workspace}<p>
+        Connecting adds the account to <strong>{workspace}</strong>. Projects
+        joined here will appear there too.
+      </p>{/if}
+    <label class="vcs"
+      >Version control<select aria-label="Version control"
+        ><option value="git">Git</option></select
+      ></label
+    >
+    <small>Choose where your Git projects are hosted.</small>
     {#if list.length}
       <div class="profiles">
         {#each list as account}
@@ -200,6 +215,13 @@
 </dialog>
 
 <style>
+  .vcs {
+    margin: 0 0 12px;
+    justify-content: space-between;
+  }
+  .vcs select {
+    min-width: 150px;
+  }
   .top,
   .providers {
     display: flex;

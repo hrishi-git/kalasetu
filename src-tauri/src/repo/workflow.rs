@@ -30,7 +30,7 @@ pub struct Review {
 }
 
 const STALE: &str = "The project changed. Refresh and review again.";
-fn check(root: &Path, req: &Request) -> Result<Snapshot> {
+pub(super) fn check(root: &Path, req: &Request) -> Result<Snapshot> {
     let s = scan(root)?;
     if s.branch != req.branch || s.history.first().map(|v| v.id.as_str()).unwrap_or("") != req.head
     {
@@ -448,7 +448,11 @@ pub fn validate_url(url: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn clone_project(folder: &Path, url: &str) -> Result<Snapshot> {
+pub fn clone_project(
+    folder: &Path,
+    url: &str,
+    account: Option<&super::accounts::Account>,
+) -> Result<Snapshot> {
     validate_url(url)?;
     if folder
         .read_dir()
@@ -458,17 +462,14 @@ pub fn clone_project(folder: &Path, url: &str) -> Result<Snapshot> {
     {
         return Err("Choose a new empty folder for this project.".into());
     }
-    git(
-        folder,
-        &[
-            "-c",
-            "protocol.file.allow=never",
-            "clone",
-            "--progress",
-            "--",
-            url,
-            ".",
-        ],
-    )?;
+    let config = account
+        .map(|a| super::accounts::clone_identity(a, url))
+        .transpose()?;
+    let mut args = vec!["-c", "protocol.file.allow=never", "clone", "--progress"];
+    if let Some(setting) = config.as_deref() {
+        args.extend(["--config", setting]);
+    }
+    args.extend(["--", url, "."]);
+    git(folder, &args)?;
     scan(folder)
 }

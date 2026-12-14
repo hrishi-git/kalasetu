@@ -321,3 +321,33 @@ mod tests {
             .all(|r| r.clone_url.starts_with("https://github.com/")));
     }
 }
+pub fn clone_identity(account: &Account, url: &str) -> Result<String> {
+    validate_login(&account.login)?;
+    let origin = server(&account.server)?.origin();
+    let target = Url::parse(url).map_err(|_| "Invalid project address.")?;
+    if target.origin() != origin
+        || account.login.is_empty()
+        || !target.username().is_empty()
+        || target.password().is_some()
+    {
+        return Err("Choose a project from the connected server.".into());
+    }
+    Ok(format!(
+        "credential.{}.username={}",
+        origin.ascii_serialization(),
+        account.login
+    ))
+}
+#[test]
+fn clone_identity_is_scoped_to_the_selected_host() {
+    let a = Account {
+        login: "artist".into(),
+        server: "https://studio.example".into(),
+    };
+    assert_eq!(
+        clone_identity(&a, "https://studio.example/art/film.git").unwrap(),
+        "credential.https://studio.example.username=artist"
+    );
+    assert!(clone_identity(&a, "https://other.example/art/film.git").is_err());
+    assert!(clone_identity(&a, "https://studio.example:3443/art/film.git").is_err());
+}

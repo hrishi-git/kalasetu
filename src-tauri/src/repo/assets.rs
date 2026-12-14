@@ -106,7 +106,7 @@ fn is_pointer(file: &mut std::fs::File) -> Result<bool> {
 
 // Write beside the destination, then publish atomically without replacing existing work.
 pub fn restore(root: &Path, id: &str, path: &str, destination: &Path) -> Result<()> {
-    if !revision_files(root, id)?.iter().any(|p| p == path) {
+    if !revision_files(root, id)?.iter().any(|p| p.path == path) {
         return Err("Select a file from this version.".into());
     }
     materialize(root, id, path, destination)

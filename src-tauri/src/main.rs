@@ -61,10 +61,17 @@ async fn join(
     project: State<'_, Project>,
     app: tauri::AppHandle,
     url: String,
+    account: Option<repo::accounts::Account>,
     progress: Channel<String>,
 ) -> Result<Option<Snapshot>> {
     let _lock = project.2.lock().await;
     workflow::validate_url(&url)?;
+    if account
+        .as_ref()
+        .is_some_and(|a| !studio_ui::profiles(app.clone()).contains(a))
+    {
+        return Err("Reconnect the selected account.".into());
+    }
     let Some(folder) = rfd::AsyncFileDialog::new()
         .set_title("Choose an empty folder for the project")
         .pick_folder()
@@ -72,9 +79,12 @@ async fn join(
     else {
         return Ok(None);
     };
-    let snapshot =
-        worker(move || repo::reporting(progress, || workflow::clone_project(folder.path(), &url)))
-            .await?;
+    let snapshot = worker(move || {
+        repo::reporting(progress, || {
+            workflow::clone_project(folder.path(), &url, account.as_ref())
+        })
+    })
+    .await?;
     remember(&app, &snapshot.root);
     project.1.lock().unwrap().take();
     project.3.lock().unwrap().take();
@@ -218,7 +228,7 @@ async fn reopen(
     root: String,
 ) -> Result<Snapshot> {
     let _lock = project.2.lock().await;
-    if !read_recent(&app).contains(&root) {
+    if !read_recent(&app).contains(&root) && !studio_ui::known_project(&app, &root) {
         return Err("Choose this folder again.".into());
     }
     let snapshot = worker(move || repo::scan(Path::new(&root))).await?;
@@ -237,7 +247,7 @@ async fn refresh(project: State<'_, Project>) -> Result<Snapshot> {
 }
 
 #[tauri::command]
-async fn revision(project: State<'_, Project>, id: String) -> Result<Vec<String>> {
+async fn revision(project: State<'_, Project>, id: String) -> Result<Vec<repo::File>> {
     let root = project.current()?;
     worker(move || repo::revision_files(&root, &id)).await
 }
@@ -303,6 +313,10 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio_ui::open_drop,
+            studio_ui::workspaces,
+            studio_ui::workspace_edit,
+            studio_ui::local_branches,
+            studio_ui::branch_action,
             studio_ui::profiles,
             studio_ui::browse,
             studio_ui::disconnect,

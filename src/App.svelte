@@ -20,13 +20,11 @@
     HardDrive,
     Save,
     FolderDown,
-    LayoutGrid,
-    List,
     Lock,
-    Undo2,
     Clock3,
     Users,
-    Undo,
+    Building2,
+    ChevronDown,
   } from "@lucide/svelte";
   import RecentProjects from "./RecentProjects.svelte";
   import Preview from "./Preview.svelte";
@@ -36,12 +34,47 @@
   import brand from "../assets/tplusplus.png";
   import bridge from "../assets/bridge.svg";
 
-  type Entry = {
-    path: string;
-    status: string;
-    staged: boolean;
-    from: string | null;
-  };
+  import FileBrowser from "./FileBrowser.svelte";
+  import FileStatus from "./FileStatus.svelte";
+  import Branches from "./Branches.svelte";
+  import Workspaces from "./Workspaces.svelte";
+  import {
+    bytes,
+    basename,
+    extension,
+    timestamp,
+    canRevert,
+    type Entry,
+  } from "./files";
+
+  let spaces: Workspaces,
+    branches: Branches,
+    activeSpace = "",
+    current: Entry | undefined;
+  async function branchDone(msg: string) {
+    picked = [];
+    message = lockPath = "";
+    notice = msg;
+    navigate("Files");
+    await scan(false);
+  }
+  function reviewEntries(
+    items: string[],
+    kind: Action,
+    files: Entry[],
+  ): Entry[] {
+    const index = new Map(files.map((f) => [f.path, f]));
+    return items.map((item) => {
+      const i = kind === "save" ? item.indexOf(" · ") : -1;
+      const path = i < 0 ? item : item.slice(i + 3);
+      const status = i < 0 ? "Modified" : item.slice(0, i);
+      return {
+        ...index.get(path),
+        path,
+        status: i < 0 ? (index.get(path)?.status ?? status) : status,
+      };
+    });
+  }
   type Version = { id: string; author: string; date: string; title: string };
   type Project = {
     name: string;
@@ -62,10 +95,9 @@
     tab = "Changes",
     selection = "";
   let generation = 0,
-    limit = 60,
     list: HTMLElement,
     updated = "";
-  let details: Promise<string[]> = Promise.resolve([]);
+  let details: Promise<Entry[]> = Promise.resolve([]);
   type Action = "save" | "update" | "share" | "lfs" | "join" | "discard";
   let accounts: Accounts;
   let studio: Studio;
@@ -76,18 +108,27 @@
     expert = !expert;
     localStorage.setItem("kalasetu.expert", String(expert));
   }
-  function canRevert(file: Entry) {
-    return !file.staged && ["Modified", "Deleted"].includes(file.status);
-  }
   function revert(files: Entry[]) {
     discardPaths = files.filter(canRevert).map((f) => f.path);
     skipped = files.length - discardPaths.length;
     if (discardPaths.length) start("discard");
   }
-  function joinFromBrowser(link: string) {
+  type Account = { server: string; login: string };
+  let cloneSource: { url: string; account: Account; workspace: string } | null =
+    null;
+  async function addToSpace(workspace: string, root: string) {
+    if (!workspace) return;
+    try {
+      await spaces.attach(workspace, root, null);
+    } catch (e) {
+      error = "Project opened. Could not add the shortcut. " + String(e);
+    }
+  }
+  function joinFromBrowser(link: string, account: Account, workspace: string) {
     if (busy || assetBusy) return;
     url = link;
     start("join");
+    cloneSource = { url: link, account, workspace };
     execute();
   }
   const gitLabels = {
@@ -133,11 +174,11 @@
       error = String(e);
     }
   }
-  function openRecent(root = "") {
+  function openRecent(root = "", workspace = "") {
     switcher.close();
-    scan(true, root);
+    scan(true, root, false, false, workspace);
   }
-  let grid = true,
+  let grid = false,
     sharing = false,
     saved = false,
     selecting = false,
@@ -146,7 +187,6 @@
     assetBusy = "",
     lockPath = "",
     lockInfo: { mine: boolean; owner: string } | null = null;
-  let shareLimit = 60;
   $: pickedSet = new Set(picked);
   $: allPicked = changes.length > 0 && picked.length === changes.length;
   function toggleAll() {
@@ -213,10 +253,10 @@
     notice = "";
   function start(next: Action) {
     if (busy || assetBusy) return;
+    if (next === "join") cloneSource = null;
     sharing = next === "share";
     saved = false;
     selecting = sharing && changes.length > 0;
-    shareLimit = 60;
     action = next;
     problem = error = notice = "";
     review = null;
@@ -256,7 +296,9 @@
     problem = "";
     try {
       if (action === "join") {
+        const source = cloneSource?.url === url.trim() ? cloneSource : null;
         const result = await invoke<Project | null>("join", {
+          account: source?.account ?? null,
           progress: progress(),
           url: url.trim(),
         });
@@ -268,6 +310,7 @@
         url = "";
         navigate("Files");
         notice = "Project downloaded.";
+        await addToSpace(source?.workspace ?? "", result.root);
       } else {
         notice = await invoke<string>("confirm", { progress: progress() });
         if (action === "save" && sharing) {
@@ -301,15 +344,7 @@
     }
     await scan(false);
   }
-  const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-  const directory = (path: string) =>
-    path.slice(0, path.lastIndexOf("/") + 1) || "Project root";
-  const prettyDate = (date: string) =>
-    new Date(date).toLocaleDateString(undefined, {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    });
+  const prettyDate = (date: string) => timestamp(Date.parse(date) * 1000);
   function navigate(next: string) {
     tab = next;
     filter = "";
@@ -317,7 +352,6 @@
   }
   function reset() {
     selection = "";
-    limit = 60;
     if (list) list.scrollTop = 0;
   }
   async function scan(
@@ -325,6 +359,7 @@
     root = "",
     quiet = false,
     dropped = false,
+    workspace = "",
   ) {
     if (
       busy ||
@@ -362,6 +397,7 @@
           await loadRecent().catch(() => {});
           lockPath = "";
           message = notice = "";
+          await addToSpace(workspace, result.root);
           picked = [];
         } else {
           const valid = new Set(
@@ -411,9 +447,6 @@
   }
 
   $: changes = project?.files.filter((f) => f.status !== "Unchanged") ?? [];
-  $: selectedChanges = changes.filter((f) => pickedSet.has(f.path));
-  $: revertSelected = selectedChanges.filter(canRevert).length;
-  $: revertAll = changes.filter(canRevert).length;
   $: query = filter.toLowerCase().trim();
   $: entries = (tab === "Changes" ? changes : (project?.files ?? [])).filter(
     (f) => f.path.toLowerCase().includes(query),
@@ -424,14 +457,26 @@
     ) ?? [];
   $: isHistory = tab === "History";
   $: count = isHistory ? versions.length : entries.length;
-  $: current = entries.find((f) => f.path === selection) ?? entries[0];
+
   $: version = versions.find((v) => v.id === selection) ?? versions[0];
   $: if (isHistory && version)
-    details = invoke<string[]>("revision", { id: version.id });
+    details = invoke<Entry[]>("revision", { id: version.id });
 </script>
 
 <svelte:window on:keydown={shortcut} on:focus={() => scan(false)} />
-<Accounts bind:this={accounts} join={joinFromBrowser} />
+<Workspaces
+  bind:this={spaces}
+  current={project?.root ?? ""}
+  {recent}
+  bind:active={activeSpace}
+  openProject={openRecent}
+  connect={(a, name) => accounts.open(a, name)}
+/>
+<Accounts
+  bind:this={accounts}
+  join={joinFromBrowser}
+  linked={(name, account) => spaces.attach(name, null, account)}
+/>
 <dialog
   bind:this={modal}
   on:cancel={(e) => {
@@ -485,7 +530,16 @@
           uploading.
         </p>{/if}
       <div class="review">
-        {#each review.items as item}<div class="path">{item}</div>{/each}
+        {#if action === "save" || action === "discard"}
+          <FileBrowser
+            files={reviewEntries(review.items, action, changes)}
+            {generation}
+            live
+            review
+          />
+        {:else}
+          {#each review.items as item}<div class="path">{item}</div>{/each}
+        {/if}
       </div>
     {:else if selecting}
       <p>
@@ -498,22 +552,14 @@
         >
         <b>{picked.length} of {changes.length} selected</b>
       </div>
-      <div class="review sharelist">
-        {#each changes.slice(0, shareLimit) as f (f.path)}
-          <label class="fileline"
-            ><input
-              type="checkbox"
-              checked={pickedSet.has(f.path)}
-              on:change={() => toggleFile(f.path)}
-            /><span>{f.path}</span><span class={"tag " + f.status}
-              >{f.status}</span
-            ></label
-          >
-        {/each}
-        {#if shareLimit < changes.length}<button
-            class="more"
-            on:click={() => (shareLimit += 60)}>Show more files</button
-          >{/if}
+      <div class="review upload-files">
+        <FileBrowser
+          files={changes}
+          selected={pickedSet}
+          toggle={toggleFile}
+          live
+          {generation}
+        />
       </div>
       {#if picked.length}<input
           class="field"
@@ -622,7 +668,12 @@
 {#if !project}
   <main class="welcome" class:returning={recent.length > 0}>
     <div class="intro">
-      <div class="wordmark"><img src={logo} alt="" />KalaSetu</div>
+      <div class="homehead">
+        <div class="wordmark"><img src={logo} alt="" />KalaSetu</div>
+        <button class="secondary" disabled={busy} on:click={() => spaces.open()}
+          ><Building2 size={17} />Workspaces</button
+        >
+      </div>
       <section>
         {#if recent.length}
           <h1>Recent projects</h1>
@@ -668,7 +719,7 @@
       </section>
       <footer>
         <img class="brand" src={brand} alt="TPlusPlus Interactive" /><span
-          >v0.4.2 · Desktop preview</span
+          >v0.5.0 · Desktop preview</span
         >
       </footer>
     </div>
@@ -679,9 +730,25 @@
     />
   </main>
 {:else}
+  <Branches
+    bind:this={branches}
+    root={project.root}
+    current={project.branch}
+    head={project.history[0]?.id ?? ""}
+    dirty={!!changes.length}
+    done={branchDone}
+  />
   <main class="workspace">
     <aside>
       <div class="wordmark"><img src={logo} alt="" />KalaSetu</div>
+      <button
+        class="space-link"
+        title="Workspaces · Switch company or connect accounts"
+        disabled={busy || !!assetBusy}
+        on:click={() => spaces.open()}
+        ><Building2 size={17} /><span>{activeSpace || "Workspaces"}</span
+        ><ChevronDown size={14} /></button
+      >
       <button
         class="project"
         title={project.root + " · Switch project"}
@@ -692,16 +759,17 @@
           size={15}
         />
       </button>
-      <div class="branch">
-        <GitBranch size={15} /><span>{project.branch}</span>
-      </div>
       <button
-        class="tab recent-link"
+        class="branch"
         disabled={busy || !!assetBusy}
-        on:click={() => switcher.showModal()}
-        ><Clock3 size={18} />Recent projects</button
+        title="Branches · Create, switch, merge or end a branch"
+        on:click={() => branches.open()}
       >
-      <div class="eyebrow">WORKSPACE</div>
+        <GitBranch size={17} /><span>{project.branch}</span><ChevronDown
+          size={15}
+        /></button
+      >
+      <div class="eyebrow">PROJECT</div>
       {#each tabs as item}
         <button
           class="tab"
@@ -722,37 +790,50 @@
           {#if item.name === "Changes"}<b>{changes.length}</b>{/if}
         </button>
       {/each}
+      <button
+        class="tab"
+        disabled={busy || !!assetBusy}
+        on:click={() => branches.open()}><GitBranch size={18} />Branches</button
+      >
       <div class="spacer"></div>
+      <button
+        class="tab"
+        disabled={busy || !!assetBusy}
+        on:click={() => switcher.showModal()}
+        ><Clock3 size={18} />Recent projects</button
+      >
+      <details class="settings">
+        <summary>Project tools</summary>
+        <button
+          class="tab"
+          disabled={busy || !!assetBusy}
+          on:click={() => accounts.open()}><Users size={18} />Accounts</button
+        >
+        <button
+          class="tab"
+          title={tips.lfs}
+          disabled={busy}
+          on:click={() => start("lfs")}
+          ><HardDrive size={18} />{labels.lfs}</button
+        >
+        <button
+          class="tab"
+          disabled={busy}
+          title={tips.join}
+          on:click={() => start("join")}
+          ><FolderDown size={18} />{labels.join}</button
+        >
+        <button class="tab" disabled={busy} on:click={() => scan(true)}
+          ><FolderOpen size={18} />Open project</button
+        >
+      </details>
       <button
         class="tab expert"
         role="switch"
         aria-checked={expert}
         on:click={toggleExpert}
         title="Switch between artist-friendly labels and traditional Git terms"
-      >
-        <GitBranch size={18} />Expert mode<span class="switch"></span>
-      </button>
-      <button
-        class="tab"
-        disabled={busy || !!assetBusy}
-        on:click={() => accounts.open()}><Users size={18} />Accounts</button
-      >
-      <button
-        class="tab"
-        title={tips.lfs}
-        disabled={busy}
-        on:click={() => start("lfs")}
-        ><HardDrive size={18} />{labels.lfs}</button
-      >
-      <button
-        class="tab"
-        disabled={busy}
-        title={tips.join}
-        on:click={() => start("join")}
-        ><FolderDown size={18} />{labels.join}</button
-      >
-      <button class="tab" disabled={busy} on:click={() => scan(true)}
-        ><FolderOpen size={18} />Open project</button
+        >Expert mode<span class="switch"></span></button
       >
       <img class="brand" src={brand} alt="TPlusPlus Interactive" />
     </aside>
@@ -814,6 +895,7 @@
       {#key project.root}
         <Studio
           bind:this={studio}
+          files={project.files}
           {expert}
           root={project.root}
           head={project.history[0]?.id ?? ""}
@@ -847,47 +929,11 @@
       {:else}
         <div class="split">
           <div class="rows" bind:this={list}>
-            <div class="caption" class:stickyview={tab === "Files"}>
-              {count.toLocaleString()}
-              {isHistory ? (expert ? "commit" : "version") : "file"}{count === 1
-                ? ""
-                : "s"}
-              {#if tab === "Files"}
-                <div class="layouts" role="group" aria-label="File display">
-                  <button
-                    title="Grid view"
-                    aria-pressed={grid}
-                    on:click={() => (grid = true)}
-                    ><LayoutGrid size={15} />Grid</button
-                  >
-                  <button
-                    title="List view"
-                    aria-pressed={!grid}
-                    on:click={() => (grid = false)}
-                    ><List size={15} />List</button
-                  >
-                </div>
-              {:else if tab === "Changes"}
-                <div class="reverts">
-                  <button
-                    disabled={busy || !!assetBusy || !revertSelected}
-                    title={tips.discard + " · Checked files only"}
-                    on:click={() => revert(selectedChanges)}
-                    ><Undo size={14} />{expert
-                      ? "Discard selected"
-                      : "Undo selected edits"} ({revertSelected})</button
-                  >
-                  <button
-                    disabled={busy || !!assetBusy || !revertAll}
-                    title={tips.discard +
-                      " · All eligible changes across pages and searches"}
-                    on:click={() => revert(changes)}
-                    >{expert ? "Discard all" : "Undo all edits"} ({revertAll})</button
-                  >
-                </div>
-              {/if}
-            </div>
             {#if isHistory}
+              <div class="caption">
+                {count}
+                {expert ? "commits" : "versions"}
+              </div>
               {#each versions as v (v.id)}
                 <button
                   class="row"
@@ -919,43 +965,21 @@
                   >
                 </div>
               {/if}
-              <div class:gallery={grid && tab === "Files"}>
-                {#each entries.slice(0, limit) as f (f.path)}
-                  <div class="fileline">
-                    {#if tab === "Changes"}<input
-                        type="checkbox"
-                        aria-label={"Include " + f.path}
-                        checked={pickedSet.has(f.path)}
-                        on:change={() => toggleFile(f.path)}
-                      />{/if}
-                    <button
-                      class="row"
-                      class:selected={current.path === f.path}
-                      title={f.path}
-                      on:click={() => (selection = f.path)}
-                    >
-                      <Preview
-                        path={f.path}
-                        small
-                        deleted={f.status === "Deleted"}
-                        {generation}
-                      />
-                      <div>
-                        <strong>{basename(f.path)}</strong><small
-                          >{directory(f.path)}</small
-                        >
-                      </div>
-                      {#if f.status !== "Unchanged"}<span
-                          class={"tag " + f.status}>{f.status}</span
-                        >{/if}
-                    </button>
-                  </div>
-                {/each}
-              </div>
-              {#if limit < count}<button
-                  class="secondary more"
-                  on:click={() => (limit += 60)}>Show more files</button
-                >{/if}
+              {#key project.root + "|" + tab}
+                <FileBrowser
+                  files={entries}
+                  {generation}
+                  {expert}
+                  live
+                  bind:focused={current}
+                  bind:grid
+                  selected={tab === "Changes" ? pickedSet : new Set()}
+                  toggle={tab === "Changes" ? toggleFile : undefined}
+                  undo={revert}
+                  all={changes}
+                  disabled={busy || !!assetBusy}
+                />
+              {/key}
             {/if}
           </div>
           <article>
@@ -968,20 +992,21 @@
               <code>{version.id.slice(0, 10)}</code>
               {#if assetBusy}<p role="status">{assetBusy}</p>{/if}
               {#await details}<p>Reading files…</p>
-              {:then paths}<h4>Files changed · {paths.length}</h4>
-                {#each paths.slice(0, 500) as path}<div class="path restore">
-                    <span>{path}</span>
-                    <button
-                      title="Restore as a separate copy"
-                      disabled={busy || !!assetBusy}
-                      on:click={() => restore(version.id, path)}
-                      ><Undo2 size={15} />Restore copy</button
-                    >
-                  </div>{/each}
-                {#if paths.length > 500}<p>Showing the first 500 files.</p>{/if}
+              {:then paths}
+                <h4>Files changed</h4>
+                <small>Time saved · Git file size</small>
+                <FileBrowser
+                  files={paths.map((f) => ({
+                    ...f,
+                    modified: Date.parse(version.date) * 1000,
+                  }))}
+                  actionLabel="Restore copy"
+                  action={(f) => restore(version.id, f.path)}
+                  disabled={busy || !!assetBusy}
+                />
               {:catch problem}<p>{String(problem)}</p>{/await}
-            {:else}
-              <div class="eyebrow">FILE PREVIEW</div>
+            {:else if current}
+              <div class="eyebrow">FILE DETAILS</div>
               <Preview
                 path={current.path}
                 deleted={current.status === "Deleted"}
@@ -989,23 +1014,20 @@
               />
               <h3>{basename(current.path)}</h3>
               <p>{current.path}</p>
-              <span class={"tag " + current.status}>{current.status}</span>
-              {#if current.staged}<span class="tag">In Git’s staging area</span
-                >{/if}
+              <FileStatus status={current.status} staged={!!current.staged} />
+              <dl class="metadata">
+                <dt>File type</dt>
+                <dd>
+                  {extension(current.path).toUpperCase() || "No extension"}
+                </dd>
+                <dt>Size on disk</dt>
+                <dd>{bytes(current.size)}</dd>
+                <dt>Last modified</dt>
+                <dd>{timestamp(current.modified)}</dd>
+                <dt>Branch</dt>
+                <dd>{project.branch}</dd>
+              </dl>
               {#if current.from}<p>Previously {current.from}</p>{/if}
-              {#if canRevert(current)}
-                <button
-                  class="secondary discard"
-                  disabled={busy || !!assetBusy}
-                  title={tips.discard}
-                  on:click={() => revert([current])}
-                  ><Undo size={16} />{expert
-                    ? "Discard changes"
-                    : current.status === "Deleted"
-                      ? "Undo deletion"
-                      : "Undo edits"}</button
-                >
-              {/if}
               {#if !["Deleted", "New", "Conflict"].includes(current.status)}
                 <div class="reservation">
                   <div class="eyebrow">FILE RESERVATION</div>
@@ -1020,7 +1042,8 @@
                       class="secondary"
                       disabled={busy}
                       title="Git LFS locks"
-                      on:click={() => reservation(current.path, "check")}
+                      on:click={() =>
+                        current && reservation(current.path, "check")}
                       ><Lock size={16} />{expert
                         ? "List LFS locks"
                         : "Check availability"}</button
@@ -1031,6 +1054,7 @@
                         disabled={busy}
                         title={lockInfo ? "Git LFS unlock" : "Git LFS lock"}
                         on:click={() =>
+                          current &&
                           reservation(
                             current.path,
                             lockInfo ? "unlock" : "lock",
@@ -1047,7 +1071,7 @@
                   {/if}
                 </div>
               {/if}
-            {/if}
+            {:else}<p>Choose a file to see its details.</p>{/if}
           </article>
         </div>
       {/if}

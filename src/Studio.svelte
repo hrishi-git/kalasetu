@@ -13,7 +13,10 @@
     Check,
     X,
   } from "@lucide/svelte";
+  import FileBrowser from "./FileBrowser.svelte";
   import { onMount } from "svelte";
+  import type { Entry } from "./files";
+  export let files: Entry[];
   export let expert: boolean;
   export let root: string;
   export let head: string;
@@ -33,7 +36,7 @@
     message: string;
     online: boolean;
   };
-  type Backup = { id: string; path: string; created: number };
+  type Backup = { size?: number; id: string; path: string; created: number };
   type Plan = {
     head: string;
     remote: string;
@@ -205,15 +208,26 @@
       {:else if state?.online}<Cloud size={16} />{expert ? "Fetch" : "Checked"}
       {:else}<CloudOff size={16} />{expert ? "Fetch" : "Check sync"}{/if}
     </button>
-    <span
-      title={state?.online ? "Last server check" : "Cached from this computer"}
-      ><ArrowDown size={15} />{state?.incoming ?? "–"} incoming</span
-    >
-    <span
-      title={state?.online ? "Last server check" : "Cached from this computer"}
-      ><ArrowUp size={15} />{state?.outgoing ?? "–"} outgoing</span
-    >
-    {#if !state?.online && state?.incoming != null}<small>Cached</small>{/if}
+    <div class="summary" role="status">
+      {#if state?.incoming != null && state.outgoing != null}
+        {#if state.incoming}<span
+            ><ArrowDown size={15} />{state.incoming} team {state.incoming === 1
+              ? "version"
+              : "versions"} to download</span
+          >{/if}
+        {#if state.outgoing}<span
+            ><ArrowUp size={15} />{state.outgoing} local {state.outgoing === 1
+              ? "version"
+              : "versions"} to upload</span
+          >{/if}
+        {#if !state.incoming && !state.outgoing}<span
+            ><Check size={15} />Saved versions match the server</span
+          >{/if}
+        {#if !state.online}<small>Last known · check for updates</small>{/if}
+      {:else if !checking && !warning}<span
+          >Check the server to see what’s changed</span
+        >{/if}
+    </div>
     <div class="space"></div>
     <button
       title="Git LFS lock and unlock"
@@ -280,22 +294,29 @@
       until you release them.
     </p>
     {#if state?.held.length}<h4>Automatic reservations</h4>
-      {#each state.held as held}<div class="path">{held}</div>{/each}{/if}
+      <FileBrowser
+        live
+        {generation}
+        files={state.held.map((path) => ({
+          ...files.find((f) => f.path === path),
+          path,
+          status: "Reserved",
+        }))}
+      />{/if}
   {:else if view === "backups"}
     <p>Backups stay in this local checkout. Recover a copy under a new name.</p>
     <div class="review">
-      {#each backups as item}
-        <div class="backup">
-          <div>
-            {item.path}<small
-              >{new Date(item.created * 1000).toLocaleString()}</small
-            >
-          </div>
-          <button class="secondary" on:click={() => apply(item.id)}
-            >Recover copy</button
-          >
-        </div>
-      {:else}<p>No backup copies yet.</p>{/each}
+      {#if backups.length}
+        <FileBrowser
+          files={backups.map((b) => ({
+            ...b,
+            status: "Backup",
+            modified: b.created * 1000000,
+          }))}
+          actionLabel="Recover copy"
+          action={(f) => apply(f.id)}
+        />
+      {:else}<p>No backup copies yet.</p>{/if}
     </div>
   {:else if plan}
     <p>
@@ -383,10 +404,15 @@
     border-bottom: 1px solid #303138;
     min-width: 0;
   }
+  .summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    align-items: center;
+  }
   .strip,
   .strip span,
   .info,
-  .backup,
   .step,
   .sides strong {
     display: flex;
@@ -467,17 +493,9 @@
     height: 23vh;
     object-fit: contain;
   }
-  .backup,
   .step {
     justify-content: space-between;
     padding: 10px 0;
-  }
-  .backup button {
-    flex: none;
-  }
-  .backup small {
-    display: block;
-    margin-top: 5px;
   }
   summary {
     cursor: pointer;

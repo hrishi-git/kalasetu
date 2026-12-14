@@ -236,3 +236,178 @@ pub async fn resolve(
     let plan = project.3.lock().unwrap().take().ok_or("Review again.")?;
     worker(move || reconcile::combine(&root, plan, choices)).await
 }
+
+#[tauri::command]
+pub async fn local_branches(
+    project: State<'_, Project>,
+    expected: String,
+) -> Result<Vec<repo::Branch>> {
+    let _guard = project.2.lock().await;
+    let root = project.current()?;
+    if root != Path::new(&expected) {
+        return Err("Project changed.".into());
+    }
+    worker(move || repo::branches(&root)).await
+}
+#[tauri::command]
+pub async fn branch_action(
+    project: State<'_, Project>,
+    expected: String,
+    change: repo::BranchChange,
+) -> Result<String> {
+    let _guard = project.2.lock().await;
+    let root = project.current()?;
+    if root != Path::new(&expected) {
+        return Err("Project changed.".into());
+    }
+    project.1.lock().unwrap().take();
+    project.3.lock().unwrap().take();
+    worker(move || repo::change_branch(&root, change)).await
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+pub struct Workspace {
+    name: String,
+    projects: Vec<String>,
+    accounts: Vec<Account>,
+}
+fn spaces(app: &AppHandle) -> Result<Vec<Workspace>> {
+    let file = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("workspaces.json");
+    if !file.exists() {
+        return Ok(vec![]);
+    }
+    serde_json::from_slice(&fs::read(file).map_err(|e| e.to_string())?)
+        .map_err(|_| "Cannot read saved workspaces.".into())
+}
+pub fn known_project(app: &AppHandle, root: &str) -> bool {
+    spaces(app).is_ok_and(|all| all.iter().any(|w| w.projects.iter().any(|p| p == root)))
+}
+#[tauri::command]
+pub fn workspaces(app: AppHandle) -> Result<Vec<Workspace>> {
+    spaces(&app)
+}
+#[tauri::command]
+pub async fn workspace_edit(
+    app: AppHandle,
+    project: State<'_, Project>,
+    action: String,
+    name: String,
+    root: Option<String>,
+    account: Option<Account>,
+) -> Result<Vec<Workspace>> {
+    let _guard = project.2.lock().await;
+    let mut all = spaces(&app)?;
+    if action == "attach" {
+        if let Some(path) = root.as_ref() {
+            if !super::read_recent(&app).contains(path)
+                && !all.iter().any(|w| w.projects.contains(path))
+                && project.current().ok().as_deref() != Some(Path::new(path))
+            {
+                return Err("Open the project first.".into());
+            }
+        }
+        if account
+            .as_ref()
+            .is_some_and(|a| !profiles(app.clone()).contains(a))
+        {
+            return Err("Connect the account first.".into());
+        }
+    }
+    update_spaces(&mut all, &action, &name, root, account)?;
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let tmp = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
+    serde_json::to_writer(tmp.as_file(), &all).map_err(|e| e.to_string())?;
+    tmp.persist(dir.join("workspaces.json"))
+        .map_err(|e| e.to_string())?;
+    Ok(all)
+}
+
+fn update_spaces(
+    all: &mut Vec<Workspace>,
+    action: &str,
+    name: &str,
+    root: Option<String>,
+    account: Option<Account>,
+) -> Result<()> {
+    if !matches!(action, "create" | "attach" | "remove" | "delete")
+        || (root.is_some() && account.is_some())
+    {
+        return Err("Invalid workspace action.".into());
+    }
+    let name = name.trim();
+    if name.is_empty() || name.len() > 160 || name.chars().any(char::is_control) {
+        return Err("Enter a short workspace name.".into());
+    }
+    if action == "create" {
+        if all
+            .iter()
+            .any(|w| w.name.to_lowercase() == name.to_lowercase())
+        {
+            return Err("This workspace already exists.".into());
+        }
+        all.push(Workspace {
+            name: name.to_owned(),
+            ..Default::default()
+        });
+    } else {
+        let w = all
+            .iter_mut()
+            .find(|w| w.name == name)
+            .ok_or("Choose a workspace.")?;
+        if let Some(path) = root {
+            if action == "attach" {
+                w.projects.retain(|p| p != &path);
+                w.projects.insert(0, path);
+            } else if action == "remove" {
+                w.projects.retain(|p| p != &path);
+            }
+        } else if let Some(a) = account {
+            w.accounts.retain(|p| p != &a);
+            if action == "attach" {
+                w.accounts.push(a);
+            }
+        } else if action == "delete" && w.projects.is_empty() && w.accounts.is_empty() {
+            all.retain(|w| w.name != name);
+        } else {
+            return Err("Remove shortcuts before deleting a workspace.".into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn workspace_membership_is_independent_and_persistent() {
+    let mut all = Vec::new();
+    for name in ["Studio", "Client"] {
+        update_spaces(&mut all, "create", name, None, None).unwrap();
+    }
+    assert!(update_spaces(&mut all, "create", "studio", None, None).is_err());
+    let a = Account {
+        server: "https://github.com".into(),
+        login: "artist".into(),
+    };
+    let b = Account {
+        server: "https://git.example".into(),
+        login: "artist".into(),
+    };
+    for profile in [&a, &b, &a] {
+        update_spaces(&mut all, "attach", "Studio", None, Some(profile.clone())).unwrap();
+    }
+    update_spaces(&mut all, "attach", "Client", None, Some(b.clone())).unwrap();
+    for name in ["Studio", "Client"] {
+        update_spaces(&mut all, "attach", name, Some("Art".into()), None).unwrap();
+    }
+    update_spaces(&mut all, "remove", "Client", Some("Art".into()), None).unwrap();
+    update_spaces(&mut all, "remove", "Client", None, Some(b)).unwrap();
+    assert!(update_spaces(&mut all, "delete", "Studio", None, None).is_err());
+    let restored: Vec<Workspace> =
+        serde_json::from_slice(&serde_json::to_vec(&all).unwrap()).unwrap();
+    assert_eq!(restored[0].accounts.len(), 2);
+    assert_eq!(restored[0].projects, ["Art"]);
+    assert!(restored[1].accounts.is_empty() && restored[1].projects.is_empty());
+}

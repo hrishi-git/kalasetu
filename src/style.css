@@ -42,8 +42,7 @@ dialog .problem {
   margin: 14px 0;
 }
 .actions,
-.savebar,
-.fileline {
+.savebar {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -65,19 +64,6 @@ dialog .problem {
   margin: 0;
   padding: 10px 14px;
   font-size: 14px;
-}
-.fileline button {
-  min-width: 0;
-}
-.fileline input {
-  width: 17px;
-  height: 17px;
-  flex: none;
-  accent-color: var(--gold);
-  cursor: pointer;
-}
-.fileline input:focus-visible {
-  outline: 2px solid var(--gold) !important;
 }
 .notice {
   position: fixed;
@@ -385,7 +371,7 @@ input {
 }
 .split {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(310px, 1fr);
+  grid-template-columns: minmax(0, 1.65fr) minmax(285px, 1fr);
   min-height: 0;
 }
 .rows,
@@ -550,21 +536,6 @@ progress {
   accent-color: var(--gold);
   margin: 14px 0;
 }
-.sharelist {
-  max-height: 28vh;
-}
-.sharelist label {
-  padding: 9px 8px;
-  margin: 4px 0;
-  cursor: pointer;
-  color: var(--ink);
-}
-.sharelist span:first-of-type {
-  min-width: 0;
-}
-.sharelist .tag {
-  margin-left: auto;
-}
 dialog .savebar {
   background: transparent;
 }
@@ -630,65 +601,8 @@ dialog .savebar {
     font-size: 13px;
   }
 }
-.gallery {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
-  gap: 8px;
-}
-.gallery .fileline {
-  min-width: 0;
-}
-.gallery .row {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 9px;
-  height: 100%;
-  background: #1d1f24;
-  padding: 8px;
-}
-.gallery .row:hover {
-  background: #2b2c32;
-}
-.gallery .row.selected {
-  border-color: var(--gold);
-  background: #302a1b;
-}
-.gallery .preview.small {
-  width: 100%;
-  height: 112px;
-}
-.gallery .small img {
-  object-fit: contain;
-}
-.gallery .row .tag {
-  margin: 0 auto 0 0;
-}
-.gallery .small svg {
-  width: 30px;
-  height: 30px;
-}
-.restore {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.restore button {
-  white-space: nowrap;
-  color: var(--gold);
-  padding: 7px;
-  gap: 6px;
-}
-.reservation {
-  border-top: 1px solid var(--line);
-  margin-top: 20px;
-  padding-top: 16px;
-}
-.reservation :is(button, p) {
-  margin: 12px 0;
-}
 .transfers,
 .layouts,
-.reverts,
 .caption {
   display: flex;
   align-items: center;
@@ -741,18 +655,6 @@ header {
 .layouts button[aria-pressed="true"] {
   background: #393a40;
   color: var(--ink);
-}
-.reverts {
-  gap: 2px;
-  color: #dadbe2;
-}
-.reverts button:hover:enabled {
-  background: #402c2b;
-  color: #ffb7a6;
-}
-.reverts button:disabled {
-  opacity: 0.55;
-  cursor: default;
 }
 .reverting.primary {
   background: #ffa991;
@@ -826,9 +728,7 @@ header {
 .intro .join {
   margin-top: 4px;
 }
-.discard {
-  margin-top: 14px;
-}
+
 .workspace aside .tab {
   padding: 10px;
 }
@@ -848,4 +748,76 @@ header {
   .intro .join {
     margin-top: 0;
   }
+}
+.homehead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.space-link {
+  background: #24252e;
+  margin-bottom: 8px;
+}
+.space-link span,
+.branch span {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.workspace aside .branch {
+  background: #2e291b;
+  color: var(--gold);
+  padding: 10px 12px;
+  margin-top: 5px;
+}
+.workspace aside .wordmark {
+  margin-bottom: 16px;
+}
+.workspace aside .settings summary {
+  cursor: pointer;
+  padding: 10px;
+  color: var(--muted);
+}
+.workspace aside .settings button {
+  width: 100%;
+  font-size: 13px;
+}
+select {
+  color: var(--ink);
+  background: #24252c;
+  border: 1px solid #3a3b43;
+  border-radius: 7px;
+  padding: 7px;
+  font: inherit;
+  font-size: 13px;
+}
+.metadata {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 9px 15px;
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+  font-size: 13px;
+}
+.metadata dt {
+  color: var(--muted);
+}
+.metadata dd {
+  margin: 0;
+  text-align: right;
+}
+.upload-files {
+  max-height: 35vh;
+}
+article .preview {
+  height: clamp(130px, 26vh, 315px);
+}
+.workspace aside .expert {
+  color: var(--muted);
+}
+.rows .savebar {
+  border-bottom: 1px solid var(--line);
 }

@@ -12,6 +12,8 @@ pub struct Backup {
     pub id: String,
     pub path: String,
     pub created: u64,
+    #[serde(default)]
+    pub size: Option<u64>,
     hash: String,
 }
 fn folder(root: &Path) -> Result<PathBuf> {
@@ -134,6 +136,7 @@ fn backup(root: &Path, path: &str, expected: &str) -> Result<()> {
         id: tmp.path().file_name().unwrap().to_string_lossy().into(),
         path: path.to_owned(),
         hash: expected.to_owned(),
+        size: fs::metadata(&data).ok().map(|m| m.len()),
         created: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()

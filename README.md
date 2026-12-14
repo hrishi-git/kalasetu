@@ -7,7 +7,15 @@
 
 KalaSetu brings together *kala* (art) and *setu* (bridge). We're building a desktop client that lets artists and developers work in the same Git project, each using tools they know.
 
-**v0.4.2 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+**v0.5.0 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+
+## Workspaces
+
+Choose **Workspaces → New workspace** and name it after a company, team or client. A workspace can hold multiple local projects and GitHub and Gitea accounts at once. Add a recent project, pick another folder, or choose **Connect account**. Open a connected account to browse and join its projects. Switch companies from the top of the sidebar.
+
+Workspaces are local shortcuts. One project is open at a time. Switching keeps other accounts available. Removing a shortcut leaves the files and Windows credentials in place. The version-control selector currently offers Git. GitHub and Gitea are separate hosting options. Other Git servers can be used by clone address.
+
+New HTTPS clones from a connected account use that account’s username for its host in the new checkout. Existing checkouts retain their Git settings. Git Credential Manager handles authentication. Workspace membership does not change commit authorship, access rights or SSH key selection.
 
 ## Recent projects
 
@@ -15,7 +23,7 @@ The welcome screen shows the last five projects you opened on this computer, new
 
 ## Workspace toolbar
 
-**Pull updates** brings in reviewed changes from your team. **Upload changes** sends saved versions to the server after review. It does not download team changes. Both stay in the top toolbar on Changes, Files and History. Use **Check sync** to refresh counts without changing local files. In Files, switch between **Grid** and **List** beside the file count.
+**Pull updates** brings in reviewed changes from your team. **Upload changes** sends saved versions to the server after review. It does not download team changes. Both stay in the top toolbar on Changes, Files and History. Use **Check sync** to refresh counts without changing local files. **2 local versions to upload** means two commits are saved on this computer and waiting to be sent. **1 team version to download** means the server has work you can pull. **Last known** identifies cached information. Unsaved changes have their own count in the sidebar.
 
 Hover over a command to see its Git term. Turn on **Expert mode** in the sidebar to use Git labels directly. KalaSetu remembers this choice on this computer. Both modes have the same review steps.
 
@@ -29,9 +37,24 @@ Hover over a command to see its Git term. Turn on **Expert mode** in the sidebar
 | Undo edits or Undo deletion | Discard changes |
 | Compare versions | Merge |
 
+## Browse files
+
+Use the list or grid buttons above the files in Changes, Files, History, upload selection, file reviews, reservations and Backups. Files are grouped by folder. Pick a file extension or sort within each folder by name, size or time. Use the arrow to reverse the order. Final reviews keep the complete path list available without a type filter.
+
+The file icon and label show its Git status. **Tracked** means the working file matches the saved copy. **Untracked** means a new file is outside Git until you save it. The detail pane shows the path, file type, size, last modification time and branch. History shows the commit time and stored Git blob size, which can be a pointer for LFS files. A dash means metadata is unavailable.
+
+## Branches
+
+1. Save or move outstanding changes. Click the branch name or **Branches** in the sidebar.
+2. Enter a name such as `art/lighting`, choose **New branch** and confirm. Save your experiments on that branch.
+3. To finish, switch to the receiving branch, for example `main`. Find your work branch and choose **Merge into main**. Review the direction before combining locally. Upload separately when ready.
+4. **End branch** removes a local branch only after its work is included in the current branch and Git allows deletion. Server branches stay intact.
+
+The branch panel manages local branches. A conflicting local merge stops before modifying the working copy. Resolve it in Git. Diverged copies of the same server branch still use **Compare versions**.
+
 ## Undo local changes
 
-Choose **Undo edits** or **Undo deletion** in the preview, check files in Changes and choose **Undo selected edits**, or choose **Undo all edits** across all pages and searches. Review the exact paths before confirming. Counts include eligible files only. Undo restores tracked, unstaged edits and deletions from the latest local version. Staged, partially staged and new files stay untouched. This does not undo a commit or change the server.
+Right-click a file in **Changes** or **Files**, or use its three-dot menu. Choose **Undo edits** or **Undo deletion**. In Changes you can also check files and choose **Undo selected edits**, or use **Undo all edits** across all pages and filters. Review the exact paths before confirming. Counts include eligible files only. Undo restores tracked, unstaged edits and deletions from the latest local version. Staged, partially staged and new files stay untouched. This does not undo a commit or change the server.
 
 KalaSetu verifies a backup of every replaced edit before restoring the batch. Use **Backups** to recover an edit under a new name. Keep enough free space for local copies and avoid editing during restore.
 
@@ -62,8 +85,8 @@ To find a project online, choose **Browse Gitea and GitHub**. For GitHub, use yo
 
 ## Work with a team
 
-1. **Join project** accepts a trusted GitHub, Gitea or other Git clone address over HTTPS or SSH. Choose an empty destination folder. Set up your Git credentials or SSH key beforehand. Keep passwords and tokens out of the URL.
-2. **Enable large files** configures Git LFS for this checkout after review. Install Git LFS first and check that your host supports it. Save the resulting `.gitattributes` to share the rules with teammates.
+1. **Project tools → Join project** accepts a trusted GitHub, Gitea or other Git clone address over HTTPS or SSH. Choose an empty destination folder. Set up your Git credentials or SSH key beforehand. Keep passwords and tokens out of the URL.
+2. **Project tools → Enable large files** configures Git LFS for this checkout after review. Install Git LFS first and check that your host supports it. Save the resulting `.gitattributes` to share the rules with teammates.
 3. In **Changes**, check the files you want, choose **Save version**, describe the change and review the list. Confirm to create a local commit. Your Git name and email must be configured.
 4. **Upload changes** lists the destination and every saved version pending on this branch. Earlier local commits go too. After confirmation, KalaSetu pushes to the same branch name on `origin` and checks the remote tip.
 5. **Check sync** refreshes the incoming and outgoing counts from the server. Until then, counts can reflect the last check. **Pull updates** previews incoming versions. Save or move local changes first.
@@ -78,6 +101,7 @@ Install Git, Node.js 24, Rust stable (MSVC), Visual Studio C++ build tools with 
 ```powershell
 npm.cmd ci
 npm.cmd run check
+node --test tests/files.test.mjs
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 npm.cmd run tauri build -- --no-bundle
 npm.cmd run tauri build -- --bundles msi

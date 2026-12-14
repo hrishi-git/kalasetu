@@ -18,6 +18,7 @@ pub struct File {
     pub from: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     modified: Option<u64>,
+    size: Option<u64>,
 }
 
 #[derive(Serialize, Debug)]
@@ -161,6 +162,7 @@ fn files(tracked: &str, changes: &str) -> Result<Vec<File>> {
                 path: path.into(),
                 status: "Unchanged".into(),
                 modified: None,
+                size: None,
                 staged: false,
                 from: None,
             },
@@ -193,6 +195,7 @@ fn files(tracked: &str, changes: &str) -> Result<Vec<File>> {
                 path: path.into(),
                 status: status.into(),
                 modified: None,
+                size: None,
                 staged: status != "Conflict" && !code.starts_with([' ', '?']),
                 from,
             },
@@ -240,14 +243,20 @@ pub fn scan(folder: &Path) -> Result<Snapshot> {
         }
     }
     let mut files = files(&tracked, &status)?;
-    for file in files.iter_mut().filter(|f| f.status != "Unchanged") {
-        file.modified = root
-            .join(&file.path)
-            .symlink_metadata()
-            .ok()
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|t| t.as_micros() as u64);
+    for file in &mut files {
+        if file.status == "Deleted" {
+            continue;
+        }
+        if let Ok(meta) = root.join(&file.path).symlink_metadata() {
+            if meta.is_file() {
+                file.size = Some(meta.len());
+                file.modified = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|t| t.as_micros() as u64);
+            }
+        }
     }
     Ok(Snapshot {
         root: root.to_string_lossy().into(),
@@ -266,27 +275,77 @@ pub fn scan(folder: &Path) -> Result<Snapshot> {
     })
 }
 
-pub fn revision_files(root: &Path, id: &str) -> Result<Vec<String>> {
+pub fn revision_files(root: &Path, id: &str) -> Result<Vec<File>> {
     if !matches!(id.len(), 40 | 64) || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Invalid version".into());
     }
-    Ok(git(
+    let raw = git(
         root,
         &[
             "diff-tree",
             "--root",
             "--diff-merges=first-parent",
             "--no-commit-id",
+            "--no-renames",
             "-r",
-            "--name-only",
+            "--raw",
+            "--no-abbrev",
             "-z",
             id,
             "--",
         ],
-    )?
-    .split_terminator('\0')
-    .map(str::to_owned)
-    .collect())
+    )?;
+    let mut fields = raw.split_terminator('\0');
+    let mut rows = Vec::new();
+    let mut objects = Vec::new();
+    while let Some(record) = fields.next() {
+        let mut parts = record.split_whitespace().rev();
+        let code = parts.next().ok_or("Missing change type")?;
+        let object = parts.next().ok_or("Missing file revision")?;
+        if code != "D" {
+            objects.push(object);
+        }
+        let path = fields.next().ok_or("Incomplete version record")?;
+        let status = match code {
+            "A" => "Added",
+            "D" => "Deleted",
+            _ => "Modified",
+        };
+        rows.push(File {
+            path: path.into(),
+            status: status.into(),
+            modified: None,
+            size: None,
+            staged: false,
+            from: None,
+        });
+    }
+    // Query only changed blobs. Walking the whole tree for each history click
+    // makes a single asset change expensive in a large studio repository.
+    if !objects.is_empty() {
+        use std::io::{Seek, Write};
+        let mut input = tempfile::tempfile().map_err(|e| e.to_string())?;
+        writeln!(input, "{}", objects.join("\n"))
+            .and_then(|_| input.rewind())
+            .map_err(|e| e.to_string())?;
+        let result = command(root)
+            .arg("cat-file")
+            .arg("--batch-check=%(objectsize)")
+            .stdin(input)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if result.status.success() {
+            let sizes = String::from_utf8_lossy(&result.stdout);
+            for (f, n) in rows
+                .iter_mut()
+                .filter(|f| f.status != "Deleted")
+                .zip(sizes.lines())
+            {
+                f.size = n.parse().ok();
+            }
+        }
+    }
+    Ok(rows)
 }
 
 #[cfg(test)]
@@ -358,4 +417,235 @@ mod tests {
             ["Modified", "New", "Deleted"]
         );
     }
+}
+
+#[derive(Serialize, serde::Deserialize, Debug, PartialEq, Clone)]
+pub struct Branch {
+    pub included: bool,
+    pub name: String,
+    pub tip: String,
+    pub title: String,
+    pub date: String,
+}
+pub fn branches(root: &Path) -> Result<Vec<Branch>> {
+    let included = if git(root, &["rev-parse", "--verify", "HEAD"]).is_ok() {
+        git(
+            root,
+            &[
+                "for-each-ref",
+                "--merged=HEAD",
+                "--format=%(refname:strip=2)",
+                "refs/heads/",
+            ],
+        )?
+    } else {
+        String::new()
+    };
+    let included: std::collections::HashSet<_> = included.lines().collect();
+    let records=git(root,&[
+      "for-each-ref","--sort=-committerdate",
+      "--format=%(refname:strip=2)%00%(objectname)%00%(committerdate:iso8601-strict)%00%(subject)",
+      "refs/heads/"])?;
+    records
+        .lines()
+        .map(|line| {
+            let mut parts = line.splitn(4, '\0');
+            let name = parts.next().ok_or("Missing branch")?;
+            Ok(Branch {
+                included: included.contains(name),
+                name: name.into(),
+                tip: parts.next().ok_or("Missing tip")?.into(),
+                date: parts.next().ok_or("Missing date")?.into(),
+                title: parts.next().unwrap_or_default().into(),
+            })
+        })
+        .collect()
+}
+
+#[derive(serde::Deserialize)]
+pub struct BranchChange {
+    pub action: String,
+    pub current: String,
+    pub head: String,
+    pub name: String,
+    pub tip: String,
+}
+pub fn change_branch(root: &Path, b: BranchChange) -> Result<String> {
+    let verify = || -> Result<()> {
+        let request = workflow::Request {
+            branch: b.current.clone(),
+            head: b.head.clone(),
+            action: String::new(),
+            message: String::new(),
+            paths: vec![],
+        };
+        let snapshot = workflow::check(root, &request)?;
+        if b.head.is_empty() {
+            return Err("Save a first version before creating a branch.".into());
+        }
+        if snapshot.files.iter().any(|f| f.status != "Unchanged") {
+            return Err("Save or move your changes before working with branches.".into());
+        }
+        if b.name.starts_with('-')
+            || b.name.starts_with('@')
+            || b.name == "HEAD"
+            || b.name == b.current
+            || git(
+                root,
+                &["check-ref-format", &format!("refs/heads/{}", b.name)],
+            )
+            .is_err()
+        {
+            return Err("Choose another branch name. Try art/lighting without spaces.".into());
+        }
+        let refs = branches(root)?;
+        let found = refs.iter().find(|r| r.name == b.name);
+        if b.action == "create" {
+            if refs.iter().any(|r| r.name.eq_ignore_ascii_case(&b.name)) {
+                return Err("That branch already exists.".into());
+            }
+        } else if found.map(|r| r.tip.as_str()) != Some(b.tip.as_str()) {
+            return Err("That branch changed. Open Branches again.".into());
+        }
+        Ok(())
+    };
+    verify()?;
+    match b.action.as_str() {
+        "create" => {
+            git(
+                root,
+                &[
+                    "switch",
+                    "--no-overwrite-ignore",
+                    "--no-track",
+                    "-c",
+                    &b.name,
+                    &b.head,
+                ],
+            )?;
+            Ok(format!("Created and switched to {}.", b.name))
+        }
+        "switch" => {
+            git(
+                root,
+                &["switch", "--no-guess", "--no-overwrite-ignore", &b.name],
+            )?;
+            Ok(format!("Now working on {}.", b.name))
+        }
+        "end" => {
+            git(root, &["merge-base", "--is-ancestor", &b.tip, &b.head])
+                .map_err(|_| "Merge this branch into the current branch before ending it.")?;
+            git(root, &["branch", "-d", "--", &b.name])?;
+            Ok(format!(
+                "Ended {} locally. Server branches are unchanged.",
+                b.name
+            ))
+        }
+        "merge" => {
+            if git(root, &["merge-base", "--is-ancestor", &b.tip, &b.head]).is_ok() {
+                return Ok("The current branch already includes these versions.".into());
+            }
+            let target = if git(root, &["merge-base", "--is-ancestor", &b.head, &b.tip]).is_ok() {
+                b.tip.clone()
+            } else {
+                // Build a candidate tree without putting the working copy into a conflicted state.
+                let tree=git(root,&["merge-tree","--write-tree",&b.head,&b.tip]).map_err(|_|"Automatic merge unavailable. Check for competing edits in Git. Working files are unchanged.")?;
+                git(
+                    root,
+                    &[
+                        "commit-tree",
+                        tree.trim(),
+                        "-p",
+                        &b.head,
+                        "-p",
+                        &b.tip,
+                        "-m",
+                        &format!("Merge {} into {}", b.name, b.current),
+                    ],
+                )?
+                .trim()
+                .to_owned()
+            };
+            verify()?;
+            git(
+                root,
+                &[
+                    "merge",
+                    "--ff-only",
+                    "--no-autostash",
+                    "--no-overwrite-ignore",
+                    &target,
+                ],
+            )?;
+            Ok(format!(
+                "Merged {} into {} locally. Upload when ready.",
+                b.name, b.current
+            ))
+        }
+        _ => Err("Unknown branch action.".into()),
+    }
+}
+#[test]
+fn branch_cycle_preserves_work_and_checks_ancestry() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    git(root, &["init", "-b", "main"]).unwrap();
+    for (key, val) in [
+        ("user.name", "Studio"),
+        ("user.email", "test@example.org"),
+        ("commit.gpgsign", "false"),
+    ] {
+        git(root, &["config", "--local", key, val]).unwrap();
+    }
+    let save = |file: &str, body: &str| {
+        std::fs::write(root.join(file), body).unwrap();
+        git(root, &["add", "--", file]).unwrap();
+        git(root, &["commit", "-m", body]).unwrap();
+    };
+    save("scene.txt", "base");
+    let act = |action: &str, name: &str| {
+        let state = scan(root).unwrap();
+        let tip = branches(root)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.name == name)
+            .map(|r| r.tip)
+            .unwrap_or_default();
+        change_branch(
+            root,
+            BranchChange {
+                action: action.into(),
+                current: state.branch,
+                head: state.history[0].id.clone(),
+                name: name.into(),
+                tip,
+            },
+        )
+    };
+    assert!(act("create", "--force").is_err());
+    act("create", "art/night").unwrap();
+    save("moon.txt", "moon");
+    act("switch", "main").unwrap();
+    assert!(act("end", "art/night").is_err());
+    std::fs::write(root.join("draft.txt"), "draft").unwrap();
+    assert!(act("switch", "art/night").is_err());
+    save("draft.txt", "draft");
+    act("merge", "art/night").unwrap();
+    assert_eq!(std::fs::read(root.join("moon.txt")).unwrap(), b"moon");
+    assert!(branches(root).unwrap().iter().all(|r| r.included));
+    act("end", "art/night").unwrap();
+    assert_eq!(branches(root).unwrap().len(), 1);
+    act("create", "conflict").unwrap();
+    save("scene.txt", "night");
+    act("switch", "main").unwrap();
+    save("scene.txt", "day");
+    assert!(act("merge", "conflict").is_err());
+    let snap = scan(root).unwrap();
+    assert!(snap
+        .files
+        .iter()
+        .all(|f| f.status == "Unchanged" && f.modified.is_some() && f.size.is_some()));
+    assert_eq!(std::fs::read(root.join("scene.txt")).unwrap(), b"day");
+    let changed = revision_files(root, &snap.history[0].id).unwrap();
+    assert_eq!(changed[0].size, Some(3));
 }

@@ -110,9 +110,9 @@ fn staged_rename_and_delete() {
 fn public_clone() {
     let temp = tempfile::tempdir().unwrap();
     let url = "https://github.com/hrishi-git/kalasetu.git";
-    let s = clone_project(temp.path(), url).unwrap();
+    let s = clone_project(temp.path(), url, None).unwrap();
     assert!(s.files.iter().any(|f| f.path == "README.md"));
-    assert!(clone_project(temp.path(), url).is_err());
+    assert!(clone_project(temp.path(), url, None).is_err());
 }
 #[test]
 fn trusted_addresses() {

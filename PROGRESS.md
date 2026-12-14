@@ -1,5 +1,22 @@
 # KalaSetu progress
 
+## 2026-12-14 · v0.5.0 Windows preview
+
+- Named local workspaces group project paths and multiple GitHub or Gitea account shortcuts. The version-control selector separates Git from hosting providers. New account-based HTTPS clones set a host-specific username in the new checkout. Existing repository settings stay intact.
+- The sidebar shows the active project and branch. Less frequent settings live under Project tools. The sync strip describes local versions waiting to upload and team versions ready to download. Cached counts are labeled.
+- Shared file views group by folder and offer list and grid layouts, extension filters and sorting by name, size and time. File details include status icons, staged state, branch and local timestamps. Right-click and the three-dot menu open the reviewed undo workflow. Final review lists omit the type filter so every affected file remains available.
+- Branches offers local creation, switching, merge direction, inclusion status and guarded deletion. The working tree must be clean. A divergent local merge uses Git merge-tree and commit-tree before a fast-forward. As with the earlier local combination workflow, standard commit hooks do not run on the generated merge commit. Use a current Git for Windows. Local branch conflicts require Git assistance. Branch deletion never removes server refs.
+
+### Verification and limits
+
+Passed the frontend check, 21 default Rust tests, three Node file-browser tests, a public GitHub clone and the loopback Git LFS reservation test. Tests cover workspace separation and serialization, same-host username selection, metadata, clean branch merges, refused deletion before merge, preservation of untracked work and conflicting branches. Desktop checks with a disposable checkout covered the workspace entry point, file details, filtering to two text files, grid thumbnails, right-click undo choices, branch safeguards, transfer wording and history file controls.
+
+One checkout is active at a time. Workspace shortcuts are local to this computer. Credentials remain with Git Credential Manager. Git is the only version-control engine implemented. Live signed-in provider combinations and the installer on a clean machine remain unverified. Measure metadata refresh on production-sized projects before rollout.
+
+### Next reproducible test
+
+With two disposable accounts and test repositories, create two company workspaces. Connect GitHub and Gitea in one, link a different account in the other and join a project from each. Restart and verify both project lists, account selection and independent upload destinations. In a clean checkout create a branch, save a small image, switch back, merge and end the branch. Confirm the server is unchanged until Upload changes.
+
 ## 2026-12-13 · v0.4.2 Windows preview
 
 - Standard mode uses Upload changes, Undo edits and Undo deletion. Expert mode uses Push and Discard changes. The review, backup and upload safeguards remain in place.

@@ -1,0 +1,35 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { folderSort, canRevert, bytes, extension } from "../src/files.ts";
+
+const rows = [
+  { path: "Art/frame10.PNG", status: "Modified", size: 4, modified: 7 },
+  { path: "notes", status: "New", size: 9, modified: 1 },
+  { path: "Art/frame2.png", status: "Deleted" },
+  {
+    path: "Art/frame4.png",
+    status: "Modified",
+    staged: true,
+    size: 7,
+    modified: 4,
+  },
+  { path: "Art/Final/sky.jpg", status: "Unchanged", size: 3, modified: 3 },
+];
+const order = (...args) =>
+  folderSort(rows, ...args).map((f) => rows.indexOf(f));
+test("folder groups stay together during natural filename sorting and filtering", () => {
+  assert.deepEqual(order("*", "name", false), [1, 2, 3, 0, 4]);
+  assert.deepEqual(order("png", "name", true), [0, 3, 2]);
+  assert.deepEqual(order("", "name", true), [1]);
+  assert.equal(extension("Art.v2/.gitignore"), "");
+});
+test("size and time sort numerically with missing values last", () => {
+  assert.deepEqual(order("png", "size", true), [3, 0, 2]);
+  assert.deepEqual(order("png", "modified", true), [0, 3, 2]);
+  assert.deepEqual(order("png", "modified", false), [3, 0, 2]);
+  assert.equal(bytes(0), "0 B");
+  assert.equal(bytes(1024), "1 KB");
+});
+test("undo excludes new, staged and unchanged files", () => {
+  assert.deepEqual(rows.filter(canRevert), [rows[0], rows[2]]);
+});
