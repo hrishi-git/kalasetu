@@ -1,6 +1,7 @@
 <script lang="ts">
   import { report } from "./activity";
   import {
+    Library,
     Star,
     Lock,
     Folder,
@@ -35,6 +36,7 @@
   export let disabled = false;
   export let selected = new Set<string>();
   export let toggle: ((p: string) => void) | undefined = undefined;
+  export let organize: ((path: string) => void) | undefined = undefined;
   export let history: ((file: string) => void) | undefined = undefined;
   export let undo: ((rows: Entry[]) => void) | undefined = undefined;
   export let all: Entry[] = [];
@@ -65,7 +67,7 @@
     choice = f.path;
     subject = f;
     x = Math.max(8, Math.min(e.clientX, window.innerWidth - 285));
-    y = Math.max(8, Math.min(e.clientY, window.innerHeight - 390));
+    y = Math.max(8, Math.min(e.clientY, window.innerHeight - 435));
     menu.showModal();
   }
   function apply(rows: Entry[]) {
@@ -249,6 +251,12 @@
               : "Pin folder"}</button
           >{/if}
       {/if}
+      {#if organize && subject.status !== "Deleted" && !subject.path.startsWith(".kalasetu/")}<button
+          on:click={() => {
+            menu.close();
+            if (subject) organize?.(subject.path);
+          }}><Library size={15} />Tags &amp; review</button
+        >{/if}
       {#if history}<button
           on:click={() => {
             menu.close();

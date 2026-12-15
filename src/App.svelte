@@ -27,6 +27,9 @@
   } from "@lucide/svelte";
   import Preview from "./Preview.svelte";
   import Accounts from "./Accounts.svelte";
+  import Library from "./Library.svelte";
+  import { Library as LibraryIcon } from "@lucide/svelte";
+  let library: Library;
   import Team from "./Team.svelte";
   import { Star, Radio } from "@lucide/svelte";
   let team: Team;
@@ -832,6 +835,13 @@
     }}
   />
 {:else}
+  <Library
+    bind:this={library}
+    root={project.root}
+    files={project.files}
+    {generation}
+    refresh={() => scan(false)}
+  />
   <Team
     bind:this={team}
     branch={project.branch}
@@ -913,6 +923,12 @@
         class="tab"
         disabled={busy || !!assetBusy}
         on:click={() => team.open()}><Radio size={18} />Team activity</button
+      >
+      <button
+        class="tab"
+        disabled={busy || !!assetBusy}
+        on:click={() => library.open()}
+        ><LibraryIcon size={18} />Asset library</button
       >
       <div class="spacer"></div>
       <button
@@ -1080,6 +1096,7 @@
                   {pins}
                   {pin}
                   {owners}
+                  organize={(file) => library.open(file)}
                   history={(file) => timeline.open(file)}
                   undo={revert}
                   all={changes}

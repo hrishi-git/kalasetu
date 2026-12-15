@@ -776,3 +776,33 @@ pub fn team_versions(root: &Path) -> Result<Vec<Revision>> {
     }
     Ok(rows)
 }
+// The index identifies the saved content even when unrelated assets were committed later.
+pub fn review_index(root: &Path) -> Result<(String, BTreeMap<String, String>)> {
+    let mut blobs = BTreeMap::new();
+    let index = git(root, &["ls-files", "--stage", "-z"])?;
+    for row in index.split_terminator('\0') {
+        let (header, path) = row.split_once('\t').ok_or("Invalid index entry.")?;
+        let mut parts = header.split_whitespace();
+        if !matches!(parts.next(), Some("100644" | "100755")) {
+            continue;
+        }
+        let id = parts.next().ok_or("Missing object id.")?;
+        if parts.next() == Some("0") {
+            blobs.insert(path.into(), id.into());
+        }
+    }
+    let author = git(root, &["config", "--get", "user.name"])
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(100)
+        .collect::<String>();
+    Ok((
+        if author.is_empty() {
+            "Local artist".into()
+        } else {
+            author
+        },
+        blobs,
+    ))
+}

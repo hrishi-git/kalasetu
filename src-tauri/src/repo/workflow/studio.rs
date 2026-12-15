@@ -32,7 +32,7 @@ pub struct Status {
     pub tip: String,
     pub online: bool,
 }
-pub(super) fn directory(root: &Path) -> Result<PathBuf> {
+pub(crate) fn directory(root: &Path) -> Result<PathBuf> {
     let git_dir = git(root, &["rev-parse", "--absolute-git-dir"])?;
     let path = Path::new(git_dir.trim_end()).join("kalasetu");
     if path.is_symlink() {

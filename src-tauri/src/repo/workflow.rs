@@ -3,7 +3,7 @@ pub mod reconcile;
 pub mod recovery;
 pub mod studio;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, path::Path};
 

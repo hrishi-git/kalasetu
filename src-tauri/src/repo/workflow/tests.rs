@@ -3,7 +3,7 @@ mod locks;
 mod studio_tests;
 use std::fs;
 
-fn init(root: &Path) {
+pub(crate) fn init(root: &Path) {
     fs::create_dir_all(root).unwrap();
     git(root, &["init", "-b", "main"]).unwrap();
     for (k, v) in [
@@ -25,7 +25,7 @@ fn request(root: &Path, action: &str, paths: &[&str]) -> Request {
         message: "Art update".into(),
     }
 }
-fn do_it(root: &Path, action: &str, paths: &[&str]) -> Result<String> {
+pub(crate) fn do_it(root: &Path, action: &str, paths: &[&str]) -> Result<String> {
     confirm(root, prepare(root, request(root, action, paths))?)
 }
 #[test]

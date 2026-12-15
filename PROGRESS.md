@@ -1,5 +1,11 @@
 # KalaSetu progress
 
+## 2026-12-15 · v0.8.0 asset library
+
+- The preceding 0.7.5 patch placed history and pin controls beside the filename. Both densities keep distinct keyboard-focusable targets and root files show their name once. The Windows executable and MSI built after four Node and 28 Rust tests.
+- Added tags, collections, comments, review status and filters. Local records live under the checkout’s Git metadata. Optional project records use separate JSON files for normal review, save and upload. Content IDs prevent old approvals appearing on modified files. Review names come from Git configuration and are not authenticated signatures.
+- The frontend check and 29 default Rust tests passed. Next test — add a private note in a disposable checkout, then add a separate project review. Inspect the JSON before saving, check a second clone after upload, and edit the asset to verify status changes.
+
 ## 2026-12-15 · v0.7.4 Windows preview
 
 One cumulative build covers the 0.7 milestones.

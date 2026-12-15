@@ -57,6 +57,7 @@ export async function toggleLog() {
 }
 // Keep arguments, return values, URLs and raw errors out of both outputs.
 const labels: Record<string, string> = {
+  library: "Asset library",
   open_drop: "Open dropped project",
   choose: "Open folder",
   reopen: "Open project",

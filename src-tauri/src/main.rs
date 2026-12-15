@@ -258,6 +258,7 @@ async fn revision(project: State<'_, Project>, id: String) -> Result<Vec<repo::F
     worker(move || repo::revision_files(&root, &id)).await
 }
 
+mod library;
 mod media;
 use media::decode;
 #[tauri::command]
@@ -290,6 +291,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            library::library,
             activity::desktop_notice,
             activity::start_log,
             activity::stop_log,
