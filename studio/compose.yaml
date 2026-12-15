@@ -1,0 +1,30 @@
+name: kalasetu-studio
+services:
+  studio:
+    build: .
+    image: kalasetu-studio:0.11.5
+    environment:
+      STUDIO_URL: ${STUDIO_URL:?Set STUDIO_URL}
+      GITEA_URL: ${GITEA_URL:?Set GITEA_URL}
+      GITEA_ORGS: ${GITEA_ORGS:?Set GITEA_ORGS}
+      GITEA_CLIENT_ID: ${GITEA_CLIENT_ID:?Set GITEA_CLIENT_ID}
+      GITEA_CLIENT_SECRET: ${GITEA_CLIENT_SECRET:?Set GITEA_CLIENT_SECRET}
+      ADMIN_IDS: ${ADMIN_IDS:?Set ADMIN_IDS}
+      STUDIO_KEY: ${STUDIO_KEY:?Set STUDIO_KEY}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-8787}:8080"
+    volumes:
+      - studio-data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/kalasetu-studio", "health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  studio-data:

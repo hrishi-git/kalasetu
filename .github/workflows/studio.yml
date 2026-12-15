@@ -1,0 +1,40 @@
+name: Studio Compose
+on:
+  push:
+    paths: ['studio/**', '.github/workflows/studio.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: studio
+    env:
+      STUDIO_URL: https://studio.example.org
+      GITEA_URL: https://git.example.org
+      GITEA_CLIENT_ID: fixture
+      GITEA_CLIENT_SECRET: fixture
+      ADMIN_IDS: '1'
+      GITEA_ORGS: demo
+      STUDIO_KEY: '0101010101010101010101010101010101010101010101010101010101010101'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Start the isolated service
+        run: docker compose up --build --detach --wait --wait-timeout 120
+      - name: Confirm health, login and database persistence
+        run: |
+          curl -fsS http://127.0.0.1:8787/health | grep -q ok
+          curl -fsS http://127.0.0.1:8787/ | grep -q 'Sign in with Gitea'
+          docker compose exec -T studio test -s /data/studio.sqlite
+          docker compose restart
+          curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:8787/health | grep -q ok
+      - name: Show container errors
+        if: failure()
+        run: docker compose logs studio
+      - name: Run the API and security tests in Linux
+        run: docker build --target build -t studio-tests . && docker run --rm studio-tests cargo test --locked
