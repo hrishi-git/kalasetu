@@ -1118,23 +1118,32 @@
                 deleted={current.status === "Deleted"}
                 {generation}
               />
-              <h3>{basename(current.path)}</h3>
-              <p>{current.path}</p>
+              {@const pinned = pins.has(current.path)}
+              <div class="file-heading">
+                <h3>{basename(current.path)}</h3>
+                <button
+                  disabled={busy || !!assetBusy}
+                  title="File history (Ctrl+H)"
+                  aria-label="File history"
+                  aria-keyshortcuts="Control+h"
+                  on:click={() => current && timeline.open(current.path)}
+                  ><History size={16} /></button
+                >
+                <button
+                  title={pinned ? "Unpin file" : "Pin file"}
+                  aria-label="Pin file"
+                  aria-pressed={pinned}
+                  on:click={() => current && pin(current.path)}
+                  ><Star
+                    size={16}
+                    fill={pinned ? "currentColor" : "none"}
+                  /></button
+                >
+              </div>
+              {#if current.path !== basename(current.path)}<p>
+                  {current.path}
+                </p>{/if}
               <FileStatus status={current.status} staged={!!current.staged} />
-              <button
-                class="secondary"
-                disabled={busy || !!assetBusy}
-                title="File history (Ctrl+H)"
-                on:click={() => current && timeline.open(current.path)}
-                ><History size={16} />File history</button
-              >
-              <button
-                class="secondary"
-                on:click={() => current && pin(current.path)}
-                ><Star size={16} />{pins.has(current.path)
-                  ? "Unpin"
-                  : "Pin file"}</button
-              >
               <dl class="metadata">
                 <dt>File type</dt>
                 <dd>
@@ -1203,3 +1212,36 @@
     </section>
   </main>
 {/if}
+
+<style>
+  .file-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .file-heading h3 {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .file-heading button {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    justify-content: center;
+    color: var(--muted);
+    border-radius: 7px;
+  }
+  .file-heading button:hover,
+  .file-heading button:focus-visible {
+    color: var(--ink);
+  }
+  .file-heading button[aria-pressed="true"] {
+    color: var(--gold);
+  }
+  :global(html[data-compact="true"]) .file-heading button {
+    width: 26px;
+    height: 26px;
+  }
+</style>
