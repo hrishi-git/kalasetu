@@ -70,3 +70,21 @@ fn log_is_opt_in_and_never_overwrites() {
         "started\nfinished\n"
     );
 }
+#[tauri::command]
+pub fn desktop_notice(app: tauri::AppHandle, event: String) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+    let text = match event.as_str() {
+        "incoming" => "Team updates are ready to review.",
+        "reservation" => "File reservations changed. Check your project.",
+        "share" => "Upload completed and verified.",
+        "join" => "Project downloaded.",
+        "update" => "Team updates downloaded.",
+        _ => return Err("Unknown notification.".into()),
+    };
+    app.notification()
+        .builder()
+        .title("KalaSetu · TPlusPlus")
+        .body(text)
+        .show()
+        .map_err(|e| e.to_string())
+}

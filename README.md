@@ -7,7 +7,7 @@
 
 KalaSetu brings together *kala* (art) and *setu* (bridge). We're building a desktop client that lets artists and developers work in the same Git project, each using tools they know.
 
-**v0.6.1 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+**v0.7.4 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
 
 ## Get started
 
@@ -31,6 +31,22 @@ New HTTPS clones from a connected account use that account’s username for its 
 ## Recent projects
 
 The welcome screen shows the last five projects you opened on this computer, newest first. Each shortcut shows its project name and folder. Search by project name or folder and hover for the full path. In a project, choose **Home** or press Ctrl+O to return to the welcome screen. Removing a shortcut leaves the project on disk.
+
+## File history and comparison
+
+In **Files**, **Changes** or **Favorites**, right-click a file and choose **File history**. The list follows Git-detected renames through up to 100 versions and tries thumbnails for the first 12 available image revisions. LFS assets load on selection to avoid bulk downloads. Select a version and compare it with your working file or another saved version. Use **Slider**, **Side by side** or **Difference**. Difference compares rendered previews on a dark background. Black means matching display pixels. This view is intended for visual review, not precise color measurement.
+
+Use **Save a copy** for a separate file. **Restore version** asks for confirmation, backs up an existing working file, and restores the selected contents as a local edit. The index and published history stay intact. Staged work, conflicts and changes during review can block replacement. Use **Backups** to export previous edits. Opening the timeline selects the newest available version. Loading large files can require server access.
+
+Right-click to pin a file or folder to **Favorites** on this computer. Pinned folders include subfolders. Ctrl+1 through Ctrl+4 select Changes, Files, History and Favorites. Ctrl+F focuses search and Ctrl+H opens the selected file’s history.
+
+## Team activity and workspace policies
+
+**Team activity** lists the latest 40 commits on the current branch’s last known server reference. Select a version for its changed files, or choose **Check for updates** to refresh. The author and date come from Git. Server audit events and the identity of the person who pushed are unavailable.
+
+In **Settings**, enable background checks to refresh the open project every 90 seconds while idle. This works while the window is minimized. Network checks can request sign-in. Enable **Windows notifications** separately for team updates, reservations and transfers. Both options default to off. Windows controls alert delivery.
+
+In **Home → Workspaces → Edit**, set file extensions and a size threshold from 1 to 4096 MiB. These preferences apply to projects in that workspace. They suggest large file storage and extend the formats eligible for automatic reservations. Team tracking rules and per-project automatic reservations still need confirmation. Check team reservations in the **Auto-lock** dialog to see the owners reported by the server.
 
 ## Activity and logs
 
@@ -92,7 +108,7 @@ To find a project online, choose **Workspaces → Join a project**. For GitHub, 
 ### Find and protect artwork
 
 - **Changes** shows files Git reports as new, modified, renamed, deleted, added or in conflict.
-- **Files** searches paths across tracked files and new files that Git has not ignored. PNG, JPEG, WebP, GIF and BMP files on disk have previews within resource limits.
+- **Files** searches paths across tracked files and new files that Git has not ignored. Previews support PNG, JPEG, WebP, GIF, BMP, TIFF, TGA, EXR, HDR, SVG and flattened 8-bit RGB PSD composites with raw or RLE compression. SVG rendering omits text and linked or embedded images. HDR and EXR previews convert to standard display values. The file limit is 64 MiB, or 2 MiB for SVG. A memory cache keeps up to 160 thumbnails, capped at 24 MiB.
 - **History** searches recent version titles, authors and commit IDs. Select a version to see its changed paths.
 - **Restore copy** saves a historical file under a new name. For deleted files, choose an earlier version containing the file.
 - **Check availability** queries the Git LFS server from a file preview. Reserve before editing and release after sharing. This requires a host with LFS locking support. Clients can ignore advisory locks.
@@ -103,7 +119,7 @@ To find a project online, choose **Workspaces → Join a project**. For GitHub, 
 ## Work with a team
 
 1. **Home → Join from a link** accepts a trusted GitHub, Gitea or other Git clone address over HTTPS or SSH. Choose an empty destination folder. Set up your Git credentials or SSH key beforehand. Keep passwords and tokens out of the URL.
-2. Saves automatically check existing large-file rules. For PSD, BLEND, FBX, EXR, UASSET, UMAP and files of 50 MiB or more outside these rules, choose **Review LFS rules** or **Save without LFS**. Confirming the proposed file types returns you to the save review with the new rules selected. File names without a simple extension may need a custom rule. **Settings → Large file rules** configures common art formats for this checkout after review. Install Git LFS first and check that your host supports it. Save the resulting `.gitattributes` to share the rules with teammates.
+2. Saves automatically check existing large-file rules. By default, for PSD, BLEND, FBX, EXR, UASSET, UMAP and files of 50 MiB or more outside these rules, choose **Review LFS rules** or **Save without LFS**. Confirming the proposed file types returns you to the save review with the new rules selected. File names without a simple extension may need a custom rule. **Settings → Large file rules** configures common art formats for this checkout after review. Install Git LFS first and check that your host supports it. Save the resulting `.gitattributes` to share the rules with teammates.
 3. In **Changes**, check the files you want, choose **Save version**, describe the change and review the list. Confirm to create a local commit. Your Git name and email must be configured.
 4. **Upload changes** lists the destination and every saved version pending on this branch. Earlier local commits go too. After confirmation, KalaSetu pushes to the same branch name on `origin` and checks the remote tip.
 5. **Check for updates** refreshes the incoming and outgoing counts from the server. Until then, counts can reflect the last check. **Pull updates** previews incoming versions. Save or move local changes first.

@@ -8,7 +8,14 @@
   } from "@lucide/svelte";
   import DialogHeading from "./DialogHeading.svelte";
   import ThemePicker from "./ThemePicker.svelte";
-  import { verbose, recording, toggleLog, report } from "./activity";
+  import {
+    polling,
+    notifications,
+    verbose,
+    recording,
+    toggleLog,
+    report,
+  } from "./activity";
   export let expert: boolean;
   export let project: boolean;
   export let large: () => void;
@@ -73,6 +80,38 @@
       }}
       ><span
         >Compact mode<small>Fit more files and versions on screen.</small></span
+      ><span class="switch"></span></button
+    >
+  </div>
+  <h3>Team updates</h3>
+  <div class="group">
+    <button
+      class="expert"
+      role="switch"
+      aria-checked={$polling}
+      on:click={() => {
+        $polling = !$polling;
+        report("Background checks changed");
+      }}
+      ><span
+        >Check in the background<small
+          >Contact the open project’s server every 90 seconds, including while
+          minimized. Files stay untouched.</small
+        ></span
+      ><span class="switch"></span></button
+    >
+    <button
+      class="expert"
+      role="switch"
+      aria-checked={$notifications}
+      on:click={() => {
+        $notifications = !$notifications;
+        report("Desktop alerts changed");
+      }}
+      ><span
+        >Windows notifications<small
+          >Team updates, transfers and reservations.</small
+        ></span
       ><span class="switch"></span></button
     >
   </div>

@@ -73,7 +73,12 @@ fn reservation_roundtrip() {
     studio::configure(root, true).unwrap();
     let old = request(root, "save", &[]).head;
     fs::write(root.join("art.png"), "edit").unwrap();
-    assert_eq!(studio::reserve_edits(root).unwrap().len(), 1);
+    assert_eq!(
+        studio::reserve_edits(root, &Default::default())
+            .unwrap()
+            .len(),
+        1
+    );
     do_it(root, "save", &["art.png"]).unwrap();
     let head = request(root, "save", &[]).head;
     studio::mark(root, "main", &head).unwrap();

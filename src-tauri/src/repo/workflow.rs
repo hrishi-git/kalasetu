@@ -8,7 +8,51 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, path::Path};
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Clone)]
+pub struct Policy {
+    pub extensions: Vec<String>,
+    pub mib: u64,
+}
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            extensions: ["psd", "blend", "fbx", "exr", "uasset", "umap"]
+                .map(String::from)
+                .to_vec(),
+            mib: 50,
+        }
+    }
+}
+impl Policy {
+    pub fn validate(&self) -> Result<()> {
+        if !(1..=4096).contains(&self.mib)
+            || self.extensions.len() > 64
+            || self.extensions.iter().any(|v| {
+                v.is_empty()
+                    || v.len() > 32
+                    || !v
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+            })
+        {
+            return Err(
+                "Use up to 64 simple extensions and a threshold between 1 and 4096 MiB.".into(),
+            );
+        }
+        Ok(())
+    }
+    pub fn suggests(&self, file: &super::File) -> bool {
+        file.size.unwrap_or_default() >= self.mib * 1024 * 1024
+            || Path::new(&file.path)
+                .extension()
+                .and_then(|v| v.to_str())
+                .is_some_and(|v| self.extensions.iter().any(|e| e.eq_ignore_ascii_case(v)))
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Clone)]
 pub struct Request {
+    #[serde(skip)]
+    pub policy: Policy,
     pub action: String,
     pub branch: String,
     pub head: String,
@@ -175,7 +219,7 @@ fn draft(root: &Path, s: &Snapshot, req: &Request) -> Result<Review> {
         git(root,&["lfs","version"]).map_err(|_|"This project needs the large file component. Install Git LFS with Git for Windows and retry.")?;
         detail.push_str(" · Large file storage will be used automatically.");
     }
-    let formats = patterns();
+
     let untracked_assets = s
         .files
         .iter()
@@ -183,10 +227,7 @@ fn draft(root: &Path, s: &Snapshot, req: &Request) -> Result<Review> {
             f.status != "Deleted"
                 && paths.binary_search(&f.path).is_ok()
                 && !tracked.contains(&f.path)
-                && (f.size.unwrap_or(0) >= 50 * 1024 * 1024
-                    || formats
-                        .iter()
-                        .any(|pattern| f.path.to_ascii_lowercase().ends_with(&pattern[1..])))
+                && req.policy.suggests(f)
         })
         .map(|f| f.path.clone())
         .collect();
@@ -252,6 +293,7 @@ fn tip(root: &Path, reference: &str) -> Result<String> {
 }
 
 pub fn prepare(root: &Path, req: Request) -> Result<Review> {
+    req.policy.validate()?;
     let s = check(root, &req)?;
     if req.action == "save" {
         return draft(root, &s, &req);
@@ -271,7 +313,14 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
             return Err("Check the .gitattributes link in Git before proceeding.".into());
         }
         let items = if req.paths.is_empty() {
-            patterns()
+            if req.policy.extensions.is_empty() {
+                return Err("Add file types in Workspace settings first.".into());
+            }
+            req.policy
+                .extensions
+                .iter()
+                .map(|ext| format!("*.{ext}"))
+                .collect::<Vec<String>>()
         } else {
             let mut rules = BTreeSet::new();
             for path in &req.paths {
@@ -387,12 +436,6 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
         fingerprint: remote,
         paths: vec![],
     })
-}
-
-fn patterns() -> Vec<String> {
-    ["*.psd", "*.blend", "*.fbx", "*.exr", "*.uasset", "*.umap"]
-        .map(String::from)
-        .to_vec()
 }
 
 pub fn confirm(root: &Path, review: Review) -> Result<String> {

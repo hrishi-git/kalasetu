@@ -222,3 +222,45 @@ pub fn export(root: &Path, id: &str, dest: &Path) -> Result<()> {
         .map_err(|_| "Choose a new filename.")?;
     Ok(())
 }
+fn recovery_state(root: &Path, path: &str, head: &str) -> Result<Option<String>> {
+    let mut state = super::scan(root)?;
+    if state.history.first().map(|v| v.id.as_str()) != Some(head) {
+        return Err(STALE.into());
+    }
+    // Allow a clean tracked file here too. Reuse the discard checks for the index and links.
+    let f = state
+        .files
+        .iter_mut()
+        .find(|f| f.path == path)
+        .ok_or(STALE)?;
+    if f.status == "Unchanged" {
+        f.status = "Modified".into();
+    }
+    Ok(inspect(root, &state, &[path.into()])?.remove(0))
+}
+pub fn restore_token(root: &Path, path: &str, head: &str) -> Result<String> {
+    Ok(recovery_state(root, path, head)?.unwrap_or_default())
+}
+pub fn recover(root: &Path, path: &str, head: &str, id: &str, expected: &str) -> Result<()> {
+    let source = super::super::version_path(root, path, id)?;
+    if restore_token(root, path, head)? != expected {
+        return Err(STALE.into());
+    }
+    let target = root.join(path);
+    let parent = target.parent().ok_or(STALE)?;
+    let dir = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
+    let copy = dir.path().join("version");
+    super::super::assets::materialize(root, id, &source, &copy)?;
+    if !expected.is_empty() {
+        backup(root, path, expected)?;
+    }
+    if restore_token(root, path, head)? != expected {
+        return Err(STALE.into());
+    }
+    if expected.is_empty() {
+        fs::hard_link(copy, target)
+    } else {
+        fs::rename(copy, target)
+    }
+    .map_err(|e| e.to_string())
+}

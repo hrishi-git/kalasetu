@@ -29,6 +29,7 @@ pub struct Status {
     pub automatic: bool,
     pub held: Vec<String>,
     pub message: String,
+    pub tip: String,
     pub online: bool,
 }
 pub(super) fn directory(root: &Path) -> Result<PathBuf> {
@@ -178,6 +179,7 @@ pub fn status(root: &Path, fresh: bool) -> Result<Status> {
         automatic: local.automatic,
         held: vec![],
         message: String::new(),
+        tip: String::new(),
         online: false,
     };
     let Ok(k) = key(root, &branch) else {
@@ -259,6 +261,7 @@ pub fn status(root: &Path, fresh: bool) -> Result<Status> {
                 .ok()
         };
     }
+    status.tip = remote;
     Ok(status)
 }
 
@@ -294,7 +297,7 @@ fn eligible(path: &str) -> bool {
             | "glb"
     )
 }
-pub fn reserve_edits(root: &Path) -> Result<Vec<String>> {
+pub fn reserve_edits(root: &Path, policy: &super::Policy) -> Result<Vec<String>> {
     let mut state = read(root)?;
     if !state.automatic {
         return Ok(vec![]);
@@ -309,7 +312,7 @@ pub fn reserve_edits(root: &Path) -> Result<Vec<String>> {
     let paths: Vec<_> = s
         .files
         .iter()
-        .filter(|f| f.status == "Modified" && eligible(&f.path))
+        .filter(|f| f.status == "Modified" && (eligible(&f.path) || policy.suggests(f)))
         .collect();
     if paths.is_empty() {
         return Ok(notes);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import DialogHeading from "./DialogHeading.svelte";
-  import { invoke } from "./activity";
+  import { polling, notify, invoke } from "./activity";
   import {
     ArrowDown,
     ArrowUp,
@@ -19,6 +19,7 @@
   import type { Entry } from "./files";
   export let files: Entry[];
   export let expert: boolean;
+  export let workspace = "";
   export let root: string;
   export let head: string;
   export let branch: string;
@@ -36,6 +37,7 @@
     held: string[];
     message: string;
     online: boolean;
+    tip: string;
   };
   type Backup = { size?: number; id: string; path: string; created: number };
   type Plan = {
@@ -48,6 +50,17 @@
   let state: Sync | null = null,
     checking = false,
     working = false;
+  export let owners: Record<string, string> = {};
+  async function readOwners() {
+    try {
+      owners = await invoke("lock_owners", { expected: root });
+    } catch {
+      owners = {};
+      detail = "Could not refresh reservations.";
+    }
+  }
+  let lastTip = "",
+    lastNotice = "";
   let warning = "",
     issue = "",
     detail = "",
@@ -98,7 +111,7 @@
     try {
       let next = await invoke<Sync>("sync_status", { fresh });
       if (id !== attempt) return;
-      if (next.pending && !fresh && !state?.pending)
+      if ($polling && next.pending && !fresh && !state?.pending)
         next = await invoke<Sync>("sync_status", { fresh: true });
       if (id !== attempt) return;
       if (
@@ -109,19 +122,28 @@
         try {
           const notices = await invoke<string[]>("reserve_edits", {
             expected: root,
+            workspace,
           });
           if (id !== attempt) return;
+          if (fresh || notices.length || !state?.automatic) await readOwners();
           if (notices.length) {
             next.held = (
               await invoke<Sync>("sync_status", { fresh: false })
             ).held;
             detail = notices.join(" · ");
+            if (detail !== lastNotice) notify("reservation");
+            lastNotice = detail;
           }
         } catch (e) {
           detail = "Automatic reservation failed. " + String(e);
         }
       }
       if (id !== attempt) return;
+      if (next.online) {
+        if (next.incoming && lastTip !== next.tip) notify("incoming");
+        lastTip = next.tip;
+      }
+      if (!next.automatic) owners = {};
       state = next;
       warning = next.message;
     } catch (e) {
@@ -139,9 +161,8 @@
         !disabled &&
         !checking &&
         !working &&
-        !document.hidden &&
         !document.querySelector("dialog[open]") &&
-        state?.online
+        $polling
       )
         load(true);
     }, 90000);
@@ -308,6 +329,16 @@
       server and the file has no newer local edits. Manual locks stay yours
       until you release them.
     </p>
+    <button class="secondary" on:click={readOwners}
+      ><RefreshCw size={15} />Check team reservations</button
+    >
+    {#if Object.keys(owners).length}<h4>Reserved files</h4>
+      <FileBrowser
+        files={Object.entries(owners).map(([path, owner]) => ({
+          path,
+          status: "Reserved · " + owner,
+        }))}
+      />{/if}
     {#if state?.held.length}<h4>Automatic reservations</h4>
       <FileBrowser
         live

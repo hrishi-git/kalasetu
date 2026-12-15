@@ -66,6 +66,7 @@ fn index(root: &Path, head: &str, remote: &str, file: &Path) -> Result<Vec<Strin
 
 pub fn plan(root: &Path, branch: String, head: String) -> Result<Plan> {
     let req = Request {
+        policy: Default::default(),
         branch: branch.clone(),
         head: head.clone(),
         message: String::new(),

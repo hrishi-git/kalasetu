@@ -18,6 +18,7 @@
 </script>
 
 <script lang="ts">
+  import { isImage } from "./media";
   import { invoke } from "./activity";
   import { File, ImageOff, FileMinus2 } from "@lucide/svelte";
   export let path: string;
@@ -37,7 +38,7 @@
     const current = ++ticket;
     src = "";
     failed = false;
-    if (removed || !/\.(png|jpe?g|gif|webp|bmp)$/i.test(file)) return;
+    if (removed || !isImage(file)) return;
     load(file, tiny, () => current !== ticket)
       .then((url) => {
         if (current === ticket) src = url;

@@ -66,3 +66,10 @@ export function folderSort(
     }),
   );
 }
+export function isPinned(path: string, pins: Set<string>) {
+  if (pins.has(path)) return true;
+  for (let i = path.indexOf("/"); i !== -1; i = path.indexOf("/", i + 1)) {
+    if (pins.has(path.slice(0, i + 1))) return true;
+  }
+  return false;
+}

@@ -112,6 +112,29 @@ pub fn restore(root: &Path, id: &str, path: &str, destination: &Path) -> Result<
     materialize(root, id, path, destination)
 }
 pub(crate) fn materialize(root: &Path, id: &str, path: &str, destination: &Path) -> Result<()> {
+    write_version(root, id, path, destination, None)
+}
+const PREVIEW_LIMIT: u64 = 64 * 1024 * 1024;
+pub(crate) fn preview_version(
+    root: &Path,
+    id: &str,
+    path: &str,
+    destination: &Path,
+    small: bool,
+) -> Result<()> {
+    let size = git(root, &["cat-file", "-s", &format!("{id}:{path}")])?;
+    if size.trim().parse::<u64>().unwrap_or(u64::MAX) > PREVIEW_LIMIT {
+        return Err("Preview exceeds the size limit.".into());
+    }
+    write_version(root, id, path, destination, Some(small))
+}
+fn write_version(
+    root: &Path,
+    id: &str,
+    path: &str,
+    destination: &Path,
+    thumbnail: Option<bool>,
+) -> Result<()> {
     if destination.exists() {
         return Err("Choose a new filename to keep the existing file.".into());
     }
@@ -130,6 +153,24 @@ pub(crate) fn materialize(root: &Path, id: &str, path: &str, destination: &Path)
         );
     }
     if is_pointer(data.as_file_mut())? {
+        if let Some(small) = thumbnail {
+            // Thumbnail enumeration must never start a batch of remote transfers.
+            if small {
+                return Err("Select this version to load its large file.".into());
+            }
+            let mut header = String::new();
+            data.as_file_mut().rewind().map_err(|e| e.to_string())?;
+            data.as_file_mut()
+                .take(1024)
+                .read_to_string(&mut header)
+                .map_err(|e| e.to_string())?;
+            let size = header
+                .lines()
+                .find_map(|l| l.strip_prefix("size ")?.parse::<u64>().ok());
+            if size.unwrap_or(u64::MAX) > PREVIEW_LIMIT {
+                return Err("Preview exceeds the size limit.".into());
+            }
+        }
         let mut asset = tmp()?;
         let out = command(root)
             .env_remove("GIT_LFS_SKIP_SMUDGE")

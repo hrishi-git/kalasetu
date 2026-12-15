@@ -77,13 +77,19 @@ pub async fn automatic(project: State<'_, Project>, on: bool) -> Result<()> {
     worker(move || studio::configure(&root, on)).await
 }
 #[tauri::command]
-pub async fn reserve_edits(project: State<'_, Project>, expected: String) -> Result<Vec<String>> {
+pub async fn reserve_edits(
+    project: State<'_, Project>,
+    app: AppHandle,
+    workspace: Option<String>,
+    expected: String,
+) -> Result<Vec<String>> {
     let _lock = project.2.lock().await;
     let root = project.current()?;
     if root != Path::new(&expected) {
         return Err("Project changed.".into());
     }
-    worker(move || studio::reserve_edits(&root)).await
+    let policy = workspace_policy(&app, workspace, &root)?;
+    worker(move || studio::reserve_edits(&root, &policy)).await
 }
 #[tauri::command]
 pub async fn backup_list(project: State<'_, Project>) -> Result<Vec<recovery::Backup>> {
@@ -267,12 +273,15 @@ pub async fn branch_action(
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 pub struct WorkspaceSettings {
+    #[serde(default)]
+    policy: repo::workflow::Policy,
     vcs: String,
     provider: String,
     server: String,
 }
 impl WorkspaceSettings {
     fn validate(mut self) -> Result<Self> {
+        self.policy.validate()?;
         if self.vcs != "git" || !matches!(self.provider.as_str(), "github" | "gitea" | "other") {
             return Err("Unsupported version control system or provider.".into());
         }
@@ -457,6 +466,7 @@ fn workspace_settings_upgrade_and_validate() {
             vcs: "git".into(),
             provider: "gitea".into(),
             server: url.into(),
+            policy: Default::default(),
         }
         .validate()
     };
@@ -472,4 +482,50 @@ fn workspace_settings_upgrade_and_validate() {
     ] {
         assert!(setup(bad).is_err());
     }
+}
+pub fn workspace_policy(
+    app: &AppHandle,
+    workspace: Option<String>,
+    root: &Path,
+) -> Result<repo::workflow::Policy> {
+    let Some(name) = workspace.filter(|v| !v.is_empty()) else {
+        return Ok(Default::default());
+    };
+    let team = spaces(app)?
+        .into_iter()
+        .find(|w| w.name == name && w.projects.iter().any(|p| Path::new(p) == root))
+        .ok_or("Workspace changed. Open the project again.")?;
+    let p = team.settings.unwrap_or_default().policy;
+    p.validate()?;
+    Ok(p)
+}
+#[tauri::command]
+pub async fn lock_owners(
+    project: State<'_, Project>,
+    expected: String,
+) -> Result<BTreeMap<String, String>> {
+    let _guard = project.2.lock().await;
+    let root = project.current()?;
+    if root != Path::new(&expected) {
+        return Err("Project changed.".into());
+    }
+    worker(move || {
+        let data: serde_json::Value = serde_json::from_str(&repo::assets::verified(&root)?)
+            .map_err(|_| "Invalid reservation list.")?;
+        let mut owners = BTreeMap::new();
+        for key in ["ours", "theirs"] {
+            for entry in data[key].as_array().ok_or("Missing reservations.")? {
+                if let Some(path) = entry["path"].as_str() {
+                    let owner = if key == "ours" {
+                        "You"
+                    } else {
+                        entry["owner"]["name"].as_str().unwrap_or("Another artist")
+                    };
+                    owners.insert(path.to_string(), owner.to_string());
+                }
+            }
+        }
+        Ok(owners)
+    })
+    .await
 }

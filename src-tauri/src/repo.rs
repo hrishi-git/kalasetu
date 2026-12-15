@@ -505,6 +505,7 @@ pub struct BranchChange {
 pub fn change_branch(root: &Path, b: BranchChange) -> Result<String> {
     let verify = || -> Result<()> {
         let request = workflow::Request {
+            policy: Default::default(),
             branch: b.current.clone(),
             head: b.head.clone(),
             action: String::new(),
@@ -680,4 +681,98 @@ fn branch_cycle_preserves_work_and_checks_ancestry() {
     assert_eq!(std::fs::read(root.join("scene.txt")).unwrap(), b"day");
     let changed = revision_files(root, &snap.history[0].id).unwrap();
     assert_eq!(changed[0].size, Some(3));
+}
+#[derive(Serialize)]
+pub struct FileVersion {
+    #[serde(flatten)]
+    version: Revision,
+    path: String,
+    deleted: bool,
+}
+pub fn file_versions(root: &Path, path: &str) -> Result<Vec<FileVersion>> {
+    if path.is_empty()
+        || Path::new(path)
+            .components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err("Select a project file.".into());
+    }
+    let log = git(
+        root,
+        &[
+            "--literal-pathspecs",
+            "log",
+            "-100",
+            "--follow",
+            "--no-show-signature",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--name-status",
+            "-z",
+            "--format=%H%x00%an%x00%aI%x00%s",
+            "HEAD",
+            "--",
+            path,
+        ],
+    )?;
+    let mut parts = log.split_terminator('\0');
+    let mut versions = Vec::new();
+    let bad = "Cannot read file history.";
+    while let Some(id) = parts.next() {
+        if id.is_empty() {
+            continue;
+        }
+        let version = Revision {
+            id: id.into(),
+            author: parts.next().ok_or(bad)?.into(),
+            date: parts.next().ok_or(bad)?.into(),
+            title: parts.next().ok_or(bad)?.into(),
+        };
+        let status = parts.next().ok_or(bad)?.trim();
+        if status.starts_with(['R', 'C']) {
+            parts.next().ok_or(bad)?;
+        }
+        let name = parts.next().ok_or(bad)?;
+        versions.push(FileVersion {
+            version,
+            path: name.into(),
+            deleted: status == "D",
+        });
+    }
+    Ok(versions)
+}
+pub fn version_path(root: &Path, path: &str, id: &str) -> Result<String> {
+    file_versions(root, path)?
+        .into_iter()
+        .find(|v| v.version.id == id && !v.deleted)
+        .map(|v| v.path)
+        .ok_or("Choose an available file version.".into())
+}
+pub fn team_versions(root: &Path) -> Result<Vec<Revision>> {
+    let branch = git(root, &["symbolic-ref", "--short", "HEAD"])?;
+    let reference = format!("refs/remotes/origin/{}", branch.trim_end());
+    let log = git(
+        root,
+        &[
+            "log",
+            "-40",
+            "--no-show-signature",
+            "-z",
+            "--format=%H%x00%an%x00%aI%x00%s",
+            &reference,
+            "--",
+        ],
+    )
+    .map_err(|_| "Check for updates on a shared branch first.")?;
+    let mut fields = log.split_terminator('\0');
+    let mut rows = vec![];
+    while let Some(id) = fields.next() {
+        rows.push(Revision {
+            id: id.into(),
+            author: fields.next().ok_or("Missing author")?.into(),
+            date: fields.next().ok_or("Missing date")?.into(),
+            title: fields.next().ok_or("Missing title")?.into(),
+        });
+    }
+    Ok(rows)
 }

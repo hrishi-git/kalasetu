@@ -10,6 +10,19 @@ export const verbose = writable(
 verbose.subscribe((value) =>
   localStorage.setItem("kalasetu.verbose", String(value)),
 );
+function preference(key: string) {
+  const store = writable(localStorage.getItem(key) === "true");
+  store.subscribe((v) => localStorage.setItem(key, String(v)));
+  return store;
+}
+export const polling = preference("kalasetu.polling"),
+  notifications = preference("kalasetu.notifications");
+export function notify(event: string) {
+  if (get(notifications))
+    void native("desktop_notice", { event }).catch(() =>
+      report("Desktop notification unavailable", true),
+    );
+}
 let pending = Promise.resolve();
 export function report(text: string, important = false) {
   const now = new Date();
@@ -59,7 +72,10 @@ const labels: Record<string, string> = {
   automatic: "Change automatic reservations",
   resolve: "Combine versions",
   backup_copy: "Recover a copy",
-  restore: "Restore file",
+  restore: "Save a copy",
+  recover_version: "Restore working version",
+  file_versions: "Read file history",
+  team_versions: "Read team activity",
   disconnect: "Forget account",
   forget: "Forget recent project",
 };
@@ -111,6 +127,10 @@ export const invoke: typeof native = async <T>(
   report(label + " — started");
   try {
     const value = await native<T>(cmd, args, options);
+    if (cmd === "join" && value) notify("join");
+    if (cmd === "confirm" && ["share", "update"].includes(code)) notify(code);
+    if (cmd === "reservation" && ["lock", "unlock"].includes(code))
+      notify("reservation");
     if (cmd === "sync_status" && data?.fresh) {
       const status = value as {
         online: boolean;
@@ -136,7 +156,10 @@ export const invoke: typeof native = async <T>(
     );
     return value;
   } catch (error) {
-    report(label + " — failed", !["side_image", "preview"].includes(cmd));
+    report(
+      label + " — failed",
+      !["side_image", "preview", "version_image"].includes(cmd),
+    );
     throw error;
   }
 };

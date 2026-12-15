@@ -17,6 +17,7 @@ fn init(root: &Path) {
 fn request(root: &Path, action: &str, paths: &[&str]) -> Request {
     let s = scan(root).unwrap();
     Request {
+        policy: Default::default(),
         action: action.into(),
         head: s.history.first().map(|v| v.id.clone()).unwrap_or_default(),
         branch: s.branch,
@@ -64,6 +65,7 @@ fn local_roundtrip() {
     do_it(&a, "save", &["a"]).unwrap();
     do_it(&a, "share", &[]).unwrap();
     git(temp.path(), &["clone", remote.to_str().unwrap(), "b"]).unwrap();
+    assert_eq!(super::super::team_versions(&b).unwrap().len(), 1);
     for val in ["2", "3"] {
         fs::write(a.join("a"), val).unwrap();
         do_it(&a, "save", &["a"]).unwrap();
@@ -228,6 +230,17 @@ fn automatic_large_files_respect_team_rules() {
         assert!(r.detail.contains("automatically"));
         assert!(r.untracked_assets.is_empty());
         confirm(root, r).unwrap();
+        let head = git(root, &["rev-parse", "HEAD"]).unwrap();
+        let output = tmp.path().join("thumbnail");
+        assert!(super::super::assets::preview_version(
+            root,
+            head.trim(),
+            "hero art.art",
+            &output,
+            true
+        )
+        .is_err());
+        assert!(!output.exists());
         assert!(git(root, &["show", "HEAD:hero art.art"])
             .unwrap()
             .contains("oid sha256:"));
@@ -263,4 +276,55 @@ fn review_flags_small_art_until_lfs_is_enabled() {
             .unwrap()
             .contains("oid sha256:"));
     }
+}
+#[test]
+fn timeline_recovers_renames_without_overwriting_later_edits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let r = tmp.path();
+    init(r);
+    fs::write(r.join("old name.txt"), "first").unwrap();
+    do_it(r, "save", &["old name.txt"]).unwrap();
+    git(r, &["mv", "old name.txt", "new.txt"]).unwrap();
+    do_it(r, "save", &["new.txt"]).unwrap();
+    fs::write(r.join("new.txt"), "second").unwrap();
+    do_it(r, "save", &["new.txt"]).unwrap();
+    let rows = super::super::file_versions(r, "new.txt").unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[2].path, "old name.txt");
+    let head = &rows[0].version.id;
+    let id = &rows[2].version.id;
+    let token = recovery::restore_token(r, "new.txt", head).unwrap();
+    fs::write(r.join("new.txt"), "draft").unwrap();
+    assert!(recovery::recover(r, "new.txt", head, id, &token).is_err());
+    let token = recovery::restore_token(r, "new.txt", head).unwrap();
+    recovery::recover(r, "new.txt", head, id, &token).unwrap();
+    assert_eq!(fs::read_to_string(r.join("new.txt")).unwrap(), "first");
+    assert_eq!(recovery::list(r).unwrap().len(), 1);
+    assert_eq!(git(r, &["show", ":new.txt"]).unwrap(), "second");
+    git(r, &["add", "new.txt"]).unwrap();
+    assert!(recovery::restore_token(r, "new.txt", head).is_err());
+}
+#[test]
+fn policy_changes_suggestions_without_changing_tracking() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    init(root);
+    fs::write(root.join("a.KRA"), "small").unwrap();
+    fs::write(root.join("b.bin"), vec![0u8; 1024 * 1024]).unwrap();
+    let mut req = request(root, "save", &["a.KRA", "b.bin"]);
+    assert!(prepare(root, req.clone())
+        .unwrap()
+        .untracked_assets
+        .is_empty());
+    req.policy = Policy {
+        extensions: vec!["kra".into()],
+        mib: 1,
+    };
+    assert_eq!(
+        prepare(root, req.clone()).unwrap().untracked_assets,
+        ["a.KRA", "b.bin"]
+    );
+    assert!(!root.join(".gitattributes").exists());
+    req.policy.extensions = vec!["../*".into()];
+    assert!(prepare(root, req).is_err());
 }

@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod activity;
+mod history;
 mod repo;
 mod studio_ui;
+mod timeline;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use repo::{
     workflow::{self, Request, Review},
@@ -96,12 +98,15 @@ async fn join(
 #[tauri::command]
 async fn prepare(
     project: State<'_, Project>,
-    request: Request,
+    mut request: Request,
+    app: tauri::AppHandle,
+    workspace: Option<String>,
     progress: Channel<String>,
 ) -> Result<Review> {
     let _lock = project.2.lock().await;
     let root = project.current()?;
     project.1.lock().unwrap().take();
+    request.policy = studio_ui::workspace_policy(&app, workspace, &root)?;
     let review =
         worker(move || repo::reporting(progress, || workflow::prepare(&root, request))).await?;
     *project.1.lock().unwrap() = Some(review.clone());
@@ -253,38 +258,8 @@ async fn revision(project: State<'_, Project>, id: String) -> Result<Vec<repo::F
     worker(move || repo::revision_files(&root, &id)).await
 }
 
-fn decode(root: &Path, path: &str, small: bool) -> Result<String> {
-    let fail = "Preview unavailable";
-    let root = root.canonicalize().map_err(|_| fail)?;
-    let source = root.join(path).canonicalize().map_err(|_| fail)?;
-    if !source.starts_with(&root)
-        || !source.is_file()
-        || source.metadata().map_err(|_| fail)?.len() > 64 * 1024 * 1024
-    {
-        return Err(fail.into());
-    }
-    let mut reader = image::ImageReader::open(source)
-        .map_err(|_| fail)?
-        .with_guessed_format()
-        .map_err(|_| fail)?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(16000);
-    limits.max_image_height = Some(16000);
-    limits.max_alloc = Some(192 * 1024 * 1024);
-    reader.limits(limits);
-    let bitmap = reader.decode().map_err(|_| fail)?;
-    let size = if small { 256 } else { 1200 };
-    let mut bytes = Cursor::new(Vec::new());
-    bitmap
-        .thumbnail(size, size)
-        .write_to(&mut bytes, image::ImageFormat::Png)
-        .map_err(|_| fail)?;
-    Ok(format!(
-        "data:image/png;base64,{}",
-        STANDARD.encode(bytes.into_inner())
-    ))
-}
-
+mod media;
+use media::decode;
 #[tauri::command]
 async fn preview(project: State<'_, Project>, path: String, small: bool) -> Result<String> {
     let root = project.current()?;
@@ -293,6 +268,7 @@ async fn preview(project: State<'_, Project>, path: String, small: bool) -> Resu
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .manage(Project::default())
         .manage(activity::Recorder::default())
         .on_webview_event(|webview, event| {
@@ -314,9 +290,16 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            activity::desktop_notice,
             activity::start_log,
             activity::stop_log,
             activity::record_event,
+            timeline::file_versions,
+            timeline::team_versions,
+            timeline::version_image,
+            timeline::restore_token,
+            timeline::recover_version,
+            studio_ui::lock_owners,
             studio_ui::open_drop,
             studio_ui::workspaces,
             studio_ui::workspace_edit,

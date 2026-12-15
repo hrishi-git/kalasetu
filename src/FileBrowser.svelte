@@ -1,12 +1,15 @@
 <script lang="ts">
   import { report } from "./activity";
   import {
+    Star,
+    Lock,
     Folder,
     LayoutGrid,
     List,
     ArrowUp,
     ArrowDown,
     Ellipsis,
+    History,
     Undo2,
     File,
   } from "@lucide/svelte";
@@ -22,6 +25,9 @@
     canRevert,
     type Entry,
   } from "./files";
+  export let owners: Record<string, string> = {};
+  export let pins = new Set<string>();
+  export let pin: ((path: string) => void) | undefined = undefined;
   export let files: Entry[];
   export let generation = 0;
   export let live = false;
@@ -29,6 +35,7 @@
   export let disabled = false;
   export let selected = new Set<string>();
   export let toggle: ((p: string) => void) | undefined = undefined;
+  export let history: ((file: string) => void) | undefined = undefined;
   export let undo: ((rows: Entry[]) => void) | undefined = undefined;
   export let all: Entry[] = [];
   export let focused: Entry | undefined = undefined;
@@ -58,7 +65,7 @@
     choice = f.path;
     subject = f;
     x = Math.max(8, Math.min(e.clientX, window.innerWidth - 285));
-    y = Math.max(8, Math.min(e.clientY, window.innerHeight - 234));
+    y = Math.max(8, Math.min(e.clientY, window.innerHeight - 390));
     menu.showModal();
   }
   function apply(rows: Entry[]) {
@@ -170,8 +177,15 @@
             {generation}
           />{:else}<File size={20} />{/if}
         <span class="fileinfo"
-          ><strong>{basename(f.path)}</strong>
+          ><strong
+            >{#if pins.has(f.path)}<Star size={12} />{/if}{basename(
+              f.path,
+            )}</strong
+          >
           <small>{bytes(f.size)} · {timestamp(f.modified)}</small>
+          {#if Object.hasOwn(owners, f.path)}<small
+              ><Lock size={12} /> {owners[f.path]}</small
+            >{/if}
           {#if actionLabel}<span class="action"
               >{actionLabel === "Restore copy" && f.status === "Deleted"
                 ? "Choose an earlier version"
@@ -215,6 +229,32 @@
           on:click={() => menu.close()}>Close</button
         >
       </div>
+      {#if pin}
+        <button
+          on:click={() => {
+            menu.close();
+            if (subject) pin?.(subject.path);
+          }}
+          ><Star size={15} />{pins.has(subject.path)
+            ? "Unpin file"
+            : "Pin file"}</button
+        >
+        {#if directory(subject.path)}<button
+            on:click={() => {
+              menu.close();
+              if (subject) pin?.(directory(subject.path));
+            }}
+            ><Folder size={15} />{pins.has(directory(subject.path))
+              ? "Unpin folder"
+              : "Pin folder"}</button
+          >{/if}
+      {/if}
+      {#if history}<button
+          on:click={() => {
+            menu.close();
+            if (subject) history?.(subject.path);
+          }}><History size={15} />File history</button
+        >{/if}
       <button
         title="Git restore · Review local edits before discarding"
         disabled={!canRevert(subject)}

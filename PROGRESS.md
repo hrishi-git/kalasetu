@@ -1,5 +1,21 @@
 # KalaSetu progress
 
+## 2026-12-15 · v0.7.4 Windows preview
+
+One cumulative build covers the 0.7 milestones.
+
+- **0.7.0** added per-file history following Git-detected renames, version thumbnails, slider, side-by-side and difference comparisons. Restore checks the current version and content hash, rejects staged work and protects existing edits with a backup. Saving a separate copy remains available.
+- **0.7.1** added TGA, TIFF, HDR, EXR, SVG and flattened RGB PSD previews. Serialized decodes and a bounded in-memory cache limit memory use. Bulk history thumbnails skip LFS downloads. Selecting a version can fetch its original.
+- **0.7.2** added the team branch feed, opt-in background server checks and optional native notifications. Team activity uses commit author and date, not a server audit log.
+- **0.7.3** added workspace-specific extensions and size thresholds, expanded automatic reservation eligibility and added reservation owners. Project-level automatic locking remains opt-in.
+- **0.7.4** added file and folder favorites, keyboard navigation, search and history shortcuts, and a read-only history interface for future version control providers. Git remains the only implementation.
+
+The frontend check passed without diagnostics. Four Node and 28 default Rust tests passed, as did the public clone and loopback reservation integrations. Windows checks with a disposable project covered thumbnails, all three comparisons, team file details, pinning and unpinning. The two authenticated account tests were skipped. Windows notification delivery is unverified.
+
+Limits include 100 file versions, 12 thumbnail candidates, 40 team versions, 64 MiB preview inputs and 2 MiB SVGs. Differences use rendered previews. PSD support requires an 8-bit RGB composite with raw or RLE compression. SVG previews skip linked and embedded images and text. The preview cache uses path, size and modification time. Restart if an external tool replaced a file without changing these attributes.
+
+Next reproducible test — install on two Windows workstations with disposable clones of the same server project. Enable background checks and notifications on one. Upload on the other, verify one alert and inspect Team activity before pulling. Enable automatic reservations on a supported server and verify the other artist sees the owner. Confirm the working file stays unchanged until an explicit pull or restore.
+
 ## 2026-12-15 · v0.6.1 Windows preview
 
 - Added the panoramic bridge painting to Home alongside the recent-project list. The image stays visible with five recent projects.

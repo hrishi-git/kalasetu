@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { folderSort, canRevert, bytes, extension } from "../src/files.ts";
+import {
+  isPinned,
+  folderSort,
+  canRevert,
+  bytes,
+  extension,
+} from "../src/files.ts";
 
 const rows = [
   { path: "Art/frame10.PNG", status: "Modified", size: 4, modified: 7 },
@@ -32,4 +38,11 @@ test("size and time sort numerically with missing values last", () => {
 });
 test("undo excludes new, staged and unchanged files", () => {
   assert.deepEqual(rows.filter(canRevert), [rows[0], rows[2]]);
+});
+test("favorite folders include descendants but never prefix siblings", () => {
+  const pins = new Set(["Art/", "notes"]);
+  assert.ok(isPinned("Art/Final/model.blend", pins));
+  assert.ok(isPinned("notes", pins));
+  assert.ok(!isPinned("Artwork/model.blend", pins));
+  assert.ok(!isPinned("notes.txt", pins));
 });

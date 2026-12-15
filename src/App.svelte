@@ -27,6 +27,11 @@
   } from "@lucide/svelte";
   import Preview from "./Preview.svelte";
   import Accounts from "./Accounts.svelte";
+  import Team from "./Team.svelte";
+  import { Star, Radio } from "@lucide/svelte";
+  let team: Team;
+  import Timeline from "./Timeline.svelte";
+  let timeline: Timeline;
   import Studio from "./Studio.svelte";
   import logo from "../assets/kalasetu.svg";
   import brand from "../assets/tplusplus.png";
@@ -39,6 +44,8 @@
   function home() {
     if (busy || assetBusy) return;
     generation++;
+    owners = {};
+    current = undefined;
     project = null;
     selection = filter = notice = error = url = message = lockPath = "";
     picked = [];
@@ -61,6 +68,7 @@
   import {
     bytes,
     basename,
+    isPinned,
     extension,
     timestamp,
     canRevert,
@@ -107,6 +115,7 @@
     { name: "Changes", icon: FileDiff },
     { name: "Files", icon: Files },
     { name: "History", icon: History },
+    { name: "Favorites", icon: Star },
   ];
   let project: Project | null = null;
   let busy = false,
@@ -307,6 +316,7 @@
     try {
       review = await invoke("prepare", {
         progress: progress(),
+        workspace: activeSpace,
         request: {
           action,
           branch: project.branch,
@@ -494,6 +504,23 @@
         e.preventDefault();
       return;
     }
+    if (e.ctrlKey && project && !busy && !assetBusy) {
+      if (e.key === "f") {
+        e.preventDefault();
+        document.querySelector<HTMLInputElement>("header input")?.focus();
+        return;
+      }
+      if (/^[1-4]$/.test(e.key)) {
+        e.preventDefault();
+        navigate(tabs[Number(e.key) - 1].name);
+        return;
+      }
+      if (e.key === "h" && current && !isHistory) {
+        e.preventDefault();
+        timeline.open(current.path);
+        return;
+      }
+    }
     if (e.ctrlKey && e.key === "o") {
       e.preventDefault();
       if (project) home();
@@ -509,10 +536,31 @@
     }
   }
 
+  let owners: Record<string, string> = {};
+  let pins = new Set<string>();
+  $: key = "kalasetu.pins." + (project?.root ?? "");
+  $: pins = readPins(key);
+  function readPins(id: string): Set<string> {
+    try {
+      return new Set<string>(JSON.parse(localStorage.getItem(id) ?? "[]"));
+    } catch {
+      return new Set();
+    }
+  }
+  function pin(path: string) {
+    const next = new Set(pins);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    localStorage.setItem(key, JSON.stringify([...next]));
+    pins = next;
+    report("Change favorite");
+  }
   $: changes = project?.files.filter((f) => f.status !== "Unchanged") ?? [];
   $: query = filter.toLowerCase().trim();
   $: entries = (tab === "Changes" ? changes : (project?.files ?? [])).filter(
-    (f) => f.path.toLowerCase().includes(query),
+    (f) =>
+      (tab !== "Favorites" || isPinned(f.path, pins)) &&
+      f.path.toLowerCase().includes(query),
   );
   $: versions =
     project?.history.filter((v) =>
@@ -784,6 +832,17 @@
     }}
   />
 {:else}
+  <Team
+    bind:this={team}
+    branch={project.branch}
+    refresh={() => studio.load(true)}
+  />
+  <Timeline
+    bind:this={timeline}
+    head={project.history[0]?.id ?? ""}
+    refreshed={() =>
+      branchDone("Version restored locally. Review it in Changes.")}
+  />
   <Branches
     bind:this={branches}
     root={project.root}
@@ -825,17 +884,22 @@
           class="tab"
           class:active={tab === item.name}
           aria-pressed={tab === item.name}
-          title={item.name === "Changes"
-            ? "Git status"
-            : item.name === "History"
-              ? "Git log"
-              : "Working tree"}
+          title={item.name === "Favorites"
+            ? "Pinned files and folders (Ctrl+4)"
+            : item.name === "Changes"
+              ? "Git status"
+              : item.name === "History"
+                ? "Git log"
+                : "Working tree"}
           on:click={() => navigate(item.name)}
         >
           <svelte:component this={item.icon} size={18} />{expert
-            ? { Changes: "Status", Files: "Working tree", History: "Log" }[
-                item.name
-              ]
+            ? {
+                Changes: "Status",
+                Files: "Working tree",
+                History: "Log",
+                Favorites: "Favorites",
+              }[item.name]
             : item.name}
           {#if item.name === "Changes"}<b>{changes.length}</b>{/if}
         </button>
@@ -844,6 +908,11 @@
         class="tab"
         disabled={busy || !!assetBusy}
         on:click={() => branches.open()}><GitBranch size={18} />Branches</button
+      >
+      <button
+        class="tab"
+        disabled={busy || !!assetBusy}
+        on:click={() => team.open()}><Radio size={18} />Team activity</button
       >
       <div class="spacer"></div>
       <button
@@ -858,9 +927,12 @@
         <div>
           <h2>
             {expert
-              ? { Changes: "Status", Files: "Working tree", History: "Log" }[
-                  tab
-                ]
+              ? {
+                  Changes: "Status",
+                  Files: "Working tree",
+                  History: "Log",
+                  Favorites: "Favorites",
+                }[tab]
               : tab}
           </h2>
           <small
@@ -893,6 +965,7 @@
         <label
           ><Search size={17} /><input
             type="search"
+            title="Search (Ctrl+F)"
             placeholder={isHistory ? "Search history" : "Search files"}
             aria-label="Search"
             bind:value={filter}
@@ -913,6 +986,8 @@
       </header>
       {#key project.root}
         <Studio
+          workspace={activeSpace}
+          bind:owners
           bind:this={studio}
           files={project.files}
           {expert}
@@ -935,10 +1010,18 @@
                 ? "No saved versions"
                 : tab === "Changes"
                   ? "No local edits"
-                  : "No files yet"}
+                  : tab === "Favorites"
+                    ? "No favorites yet"
+                    : "No files yet"}
           </h3>
           {#if query}<button class="secondary" on:click={() => (filter = "")}
               >Clear search</button
+            >
+          {:else if tab === "Favorites"}<p>
+              Right-click a file to pin it or its folder here.
+            </p>
+            <button class="secondary" on:click={() => navigate("Files")}
+              >Browse files</button
             >
           {:else if tab === "Changes"}<p>Your project has no local changes.</p>
             <button class="secondary" on:click={() => navigate("Files")}
@@ -994,6 +1077,10 @@
                   bind:grid
                   selected={tab === "Changes" ? pickedSet : new Set()}
                   toggle={tab === "Changes" ? toggleFile : undefined}
+                  {pins}
+                  {pin}
+                  {owners}
+                  history={(file) => timeline.open(file)}
                   undo={revert}
                   all={changes}
                   disabled={busy || !!assetBusy}
@@ -1034,6 +1121,20 @@
               <h3>{basename(current.path)}</h3>
               <p>{current.path}</p>
               <FileStatus status={current.status} staged={!!current.staged} />
+              <button
+                class="secondary"
+                disabled={busy || !!assetBusy}
+                title="File history (Ctrl+H)"
+                on:click={() => current && timeline.open(current.path)}
+                ><History size={16} />File history</button
+              >
+              <button
+                class="secondary"
+                on:click={() => current && pin(current.path)}
+                ><Star size={16} />{pins.has(current.path)
+                  ? "Unpin"
+                  : "Pin file"}</button
+              >
               <dl class="metadata">
                 <dt>File type</dt>
                 <dd>
@@ -1050,6 +1151,10 @@
               {#if !["Deleted", "New", "Conflict"].includes(current.status)}
                 <div class="reservation">
                   <div class="eyebrow">FILE RESERVATION</div>
+                  {#if lockPath !== current.path && Object.hasOwn(owners, current.path)}<p
+                    >
+                      Reserved by {owners[current.path]}
+                    </p>{/if}
                   {#if lockPath === current.path && lockInfo}<p>
                       {lockInfo.mine
                         ? "Reserved by you"

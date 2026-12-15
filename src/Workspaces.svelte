@@ -13,7 +13,14 @@
     ArrowRight,
   } from "@lucide/svelte";
   type Account = { server: string; login: string };
-  type Config = { vcs: string; provider: string; server: string };
+  let extensions = "",
+    mib = 50;
+  type Config = {
+    policy?: { extensions: string[]; mib: number };
+    vcs: string;
+    provider: string;
+    server: string;
+  };
   export let joinLink: (url: string, workspace: string) => void;
   let editing = false,
     provider = "gitea",
@@ -59,6 +66,17 @@
     localStorage.setItem("kalasetu.space", n);
     adding = !n;
     const team = spaces.find((w) => w.name === n);
+    extensions = (
+      team?.settings?.policy?.extensions ?? [
+        "psd",
+        "blend",
+        "fbx",
+        "exr",
+        "uasset",
+        "umap",
+      ]
+    ).join(", ");
+    mib = team?.settings?.policy?.mib ?? 50;
     const server =
       team?.settings?.server ??
       team?.accounts[0]?.server ??
@@ -125,6 +143,18 @@
           action === "configure"
             ? {
                 vcs: "git",
+                policy: {
+                  extensions: [
+                    ...new Set(
+                      extensions
+                        .toLowerCase()
+                        .split(/[,\s]+/)
+                        .map((v) => v.replace(/^\*?\./, ""))
+                        .filter(Boolean),
+                    ),
+                  ],
+                  mib,
+                },
                 provider,
                 server: /^https?:/i.test(host.trim())
                   ? host.trim()
@@ -237,6 +267,27 @@
           <small class="wide"
             >Used when joining projects. Existing projects keep their original
             server.</small
+          >
+          <label class="wide"
+            >Suggest large file storage for these extensions<input
+              class="field"
+              bind:value={extensions}
+              placeholder="psd, blend, exr"
+            /></label
+          >
+          <label class="wide"
+            >Also suggest it for files this large (MiB)<input
+              class="field"
+              required
+              type="number"
+              min="1"
+              max="4096"
+              bind:value={mib}
+            /></label
+          >
+          <small class="wide"
+            >These files also qualify for automatic reservations when enabled in
+            a project. Shared tracking rules require separate approval.</small
           >
           <button
             class="primary wide"
