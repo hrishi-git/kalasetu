@@ -170,9 +170,9 @@
   let cloneSource: { url: string; account: Account; workspace: string } | null =
     null;
   async function addToSpace(workspace: string, root: string) {
-    if (!workspace) return;
     try {
-      await spaces.attach(workspace, root, null);
+      if (workspace) await spaces.attach(workspace, root, null);
+      spaces.opened(root, workspace);
     } catch (e) {
       error = "Project opened. Could not add the shortcut. " + String(e);
     }
@@ -234,8 +234,8 @@
       error = String(e);
     }
   }
-  function openRecent(root = "", workspace = "") {
-    scan(true, root, false, false, workspace);
+  function openRecent(root = "", workspace = "", resume = false) {
+    scan(true, root, false, false, workspace, resume);
   }
   let grid = false,
     sharing = false,
@@ -459,6 +459,7 @@
     quiet = false,
     dropped = false,
     workspace = "",
+    resume = false,
   ) {
     if (
       busy ||
@@ -495,7 +496,8 @@
           await loadRecent().catch(() => {});
           lockPath = "";
           message = notice = "";
-          await addToSpace(workspace, result.root);
+          if (resume) spaces.opened(result.root, workspace);
+          else await addToSpace(workspace, result.root);
           picked = [];
         } else {
           const valid = new Set(
@@ -519,6 +521,10 @@
       }
     } catch (e) {
       error = String(e) || "Unable to read this project.";
+      if (resume) {
+        spaces.unavailable(workspace, root, error);
+        error = "";
+      }
     } finally {
       if (quiet) background = false;
       else busy = false;
@@ -942,7 +948,7 @@
             {#each workspaceNames as name, i}
               <option value={i + 1}>{name}</option>
             {/each}
-            <option value={-1}>{workspaceNames.length ? "Manage workspaces…" : "Create workspace…"}</option>
+            <option value={-1}>Join or manage workspaces…</option>
           </select>
         </div>
         <ChevronDown size={15} />

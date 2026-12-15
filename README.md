@@ -38,9 +38,11 @@ Choose **Pearl** for light glass, **Midnight** for navy and teal or **TPlusPlus*
 
 ## Workspaces
 
-In an open project, use **Workspace** just below **Home**. Select a team that shares this project to switch in place. For a different team, pick one of its projects in the Workspaces dialog. **No workspace** means the current folder has no team shortcut. Choose **Manage workspaces** or **Create workspace** to add it.
+Already on a team? Choose **Home → Workspaces → Join an existing workspace**. Give the team a name on this computer, choose Gitea or GitHub, then sign in with your existing account. For Gitea, enter your team's server address. Choose a project you have access to and download it. The workspace shortcut is saved locally before sign-in. If you cancel, use **Manage → Join a project** to continue.
 
-Choose **Workspaces → New workspace** and name it after a company, team or client. In **Workspace settings** choose Git and a hosting service. GitHub uses its default address. For Gitea or another Git server, enter a hostname or HTTPS origin. Choose **Save workspace settings** and then **Join a project**. With other Git servers, complete the suggested link or paste a trusted clone address. Add local projects from the recent list or another folder. Return to **Home → Workspaces** to switch teams. Editing a server keeps your project and account shortcuts. Accounts on other servers stay inactive until you switch back.
+Select a saved workspace from **Home → Workspaces** or the **Workspace** menu below **Home**. KalaSetu remembers the last project you opened in each workspace on this computer. If the folder is unavailable, choose another project. Use **Manage** to pick a different project, add a folder or edit the team's settings. **No workspace** means the current folder has no team shortcut.
+
+Choose **New workspace** to organise local projects or configure another Git server. Add local projects from the recent list or another folder. Editing a server keeps your project and account shortcuts. Accounts on other servers stay inactive until you switch back.
 
 Workspaces are local shortcuts. One project is open at a time. Switching keeps other accounts available. Unlinking a team account removes its saved workspace login. Project files and separate Git transfer credentials remain in place. The version-control selector currently offers Git. GitHub and Gitea are separate hosting options. Other Git servers can be used by clone address.
 

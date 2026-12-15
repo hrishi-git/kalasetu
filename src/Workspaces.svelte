@@ -35,7 +35,11 @@
   export let recent: string[];
   export let active = "";
   export let workspaceNames: string[] = [];
-  export let openProject: (root: string, workspace?: string) => void;
+  export let openProject: (
+    root: string,
+    workspace?: string,
+    resume?: boolean,
+  ) => void;
   export let connect: (a: Account | undefined, workspace: string) => void;
   let dialog: HTMLDialogElement,
     spaces: Space[] = [],
@@ -45,15 +49,24 @@
     draft = "",
     error = "",
     busy = false;
-  let adding = false;
+  let view: "list" | "join" | "create" | "details" = "list";
+  const lastKey = (team: string) => "kalasetu.lastProject." + team;
+  function last(team: Space) {
+    const saved = localStorage.getItem(lastKey(team.name));
+    return (
+      team.projects.find((p) => p === saved) ??
+      recent.find((p) => team.projects.includes(p)) ??
+      team.projects[0]
+    );
+  }
   const same = (a: Account, b: Account) =>
     a.server === b.server && a.login === b.login;
   const short = (p: string) => p.split(/[\\/]/).pop();
   $: space = spaces.find((w) => w.name === name);
   $: workspaceNames = spaces.map((w) => w.name);
   $: active =
-    spaces.find((w) => w.name === name && w.projects.includes(current))?.name ??
-    spaces.find((w) => w.name === projectSpace && w.projects.includes(current))?.name ??
+    spaces.find((w) => w.name === projectSpace && w.projects.includes(current))
+      ?.name ??
     spaces.find((w) => w.projects.includes(current))?.name ??
     "";
   $: available = [...new Set([current, ...recent])].filter(
@@ -66,11 +79,7 @@
       !space?.accounts.some((b) => same(a, b)),
   );
   function choose(n: string) {
-    // Browsing a different team must not change the open project's policy.
-    if (active) projectSpace = active;
     name = n;
-    localStorage.setItem("kalasetu.space", n);
-    adding = !n;
     const team = spaces.find((w) => w.name === n);
     extensions = (
       team?.settings?.policy?.extensions ?? [
@@ -95,14 +104,15 @@
     editing = !!team && !team.settings;
     error = "";
   }
-  async function load(preferred = "") {
+  async function load() {
     busy = true;
     try {
       [spaces, profiles] = await Promise.all([
         invoke<Space[]>("workspaces"),
         invoke<Account[]>("profiles"),
       ]);
-      const saved = preferred || localStorage.getItem("kalasetu.space");
+      const saved = active || localStorage.getItem("kalasetu.space");
+      if (!projectSpace) projectSpace = saved || "";
       choose(
         spaces.find((w) => w.name === saved)?.name ?? spaces[0]?.name ?? "",
       );
@@ -127,19 +137,45 @@
       account,
     });
   }
-  export function switchWorkspace(target: string) {
-    if (target && spaces.some(w => w.name === target && w.projects.includes(current))) {
-      report("Switch workspace");
-      choose(target);
-    } else {
-      open(target || active);
-    }
+  export function opened(root: string, preferred = "") {
+    const matches = spaces.filter((w) => w.projects.includes(root));
+    const team =
+      matches.find((w) => w.name === (preferred || projectSpace)) ?? matches[0];
+    if (!team) return;
+    projectSpace = team.name;
+    localStorage.setItem("kalasetu.space", team.name);
+    localStorage.setItem(lastKey(team.name), root);
   }
-  export function open(preferred = "") {
+  export function unavailable(team: string, root: string, reason: string) {
+    details(team);
+    error =
+      "Could not reopen " + short(root) + ". Choose another project. " + reason;
+    dialog.showModal();
+  }
+  function details(team: string) {
+    choose(team);
+    view = "details";
+  }
+  export function switchWorkspace(target: string) {
+    const team = spaces.find((w) => w.name === target);
+    if (!team) return open();
+    const root = last(team);
+    if (!root) {
+      details(target);
+      if (!dialog.open) dialog.showModal();
+      return;
+    }
+    report("Switch workspace");
+    dialog.close();
+    if (root === current) opened(root, target);
+    else openProject(root, target, true);
+  }
+  export function open() {
     report("Open workspaces");
+    view = "list";
     dialog.showModal();
     draft = "";
-    load(preferred);
+    load();
   }
   async function edit(
     action: string,
@@ -154,7 +190,7 @@
         action,
         name: target,
         settings:
-          action === "configure"
+          action === "configure" || (action === "create" && view === "join")
             ? {
                 vcs: "git",
                 policy: {
@@ -180,10 +216,26 @@
       });
       if (action === "configure") choose(target);
       if (action === "create") {
-        choose(target);
+        const join = view === "join";
+        details(target);
         draft = "";
+        if (join) {
+          const server = spaces.find((w) => w.name === target)?.settings
+            ?.server;
+          if (server) browse({ server, login: "" });
+        }
       }
-      if (action === "delete") choose(spaces[0]?.name ?? "");
+      if (action === "attach" && root && root === current) opened(root, name);
+      if (
+        action === "remove" &&
+        root &&
+        localStorage.getItem(lastKey(name)) === root
+      )
+        localStorage.removeItem(lastKey(name));
+      if (action === "delete") {
+        localStorage.removeItem(lastKey(name));
+        view = "list";
+      }
     } catch (e) {
       error = String(e);
     } finally {
@@ -213,25 +265,122 @@
     disabled={busy}
     close={() => dialog.close()}>Workspaces</DialogHeading
   >
-  <p>
-    Keep a team’s projects and accounts together. Switch teams without signing
-    out.
-  </p>
-  {#if spaces.length}<div class="chips">
-      {#each spaces as w}<button
-          class:active={w.name === name && !adding}
-          disabled={busy}
-          on:click={() => {
-            report("Select workspace");
-            choose(w.name);
-          }}><Building2 size={16} />{w.name}</button
-        >{/each}
-      <button class="secondary" disabled={busy} on:click={() => (adding = true)}
-        ><Plus size={15} />New workspace</button
+  {#if view !== "list"}
+    <button
+      disabled={busy}
+      on:click={() => {
+        view = "list";
+        error = "";
+      }}>← All workspaces</button
+    >
+  {/if}
+  {#if view === "list"}
+    <section class="join-card">
+      <strong><Building2 size={18} />Already part of a team?</strong>
+      <p>
+        Sign in with your team’s Gitea or GitHub account to find your projects.
+      </p>
+      <button
+        class="primary"
+        disabled={busy}
+        on:click={() => {
+          choose("");
+          provider = "gitea";
+          host = "";
+          draft = "";
+          view = "join";
+        }}>Join an existing workspace <ArrowRight size={16} /></button
+      >
+    </section>
+    <div class="bar">
+      <h3>Your workspaces</h3>
+      <button
+        class="secondary"
+        disabled={busy}
+        on:click={() => {
+          draft = "";
+          error = "";
+          view = "create";
+        }}><Plus size={15} />New workspace</button
       >
     </div>
-  {/if}
-  {#if adding}
+    {#each spaces as team}
+      {@const root = last(team)}
+      <div class="bar item">
+        <button
+          class="resume"
+          disabled={busy}
+          on:click={() => switchWorkspace(team.name)}
+        >
+          <Building2 size={18} /><span
+            ><strong
+              >{team.name}{team.name === active ? " · Current" : ""}</strong
+            >
+            <small
+              >{root
+                ? (team.name === active && root === current
+                    ? "Open · "
+                    : "Resume · ") + short(root)
+                : "Choose a project"}</small
+            ></span
+          >
+          <ArrowRight size={16} />
+        </button>
+        <button
+          disabled={busy}
+          aria-label={"Manage " + team.name}
+          title="Projects and settings"
+          on:click={() => details(team.name)}
+          ><Settings size={17} />Manage</button
+        >
+      </div>
+    {:else}
+      {#if !busy}<small
+          >No saved workspaces yet. Create one to organise local projects.</small
+        >{/if}
+    {/each}
+  {:else if view === "join"}
+    <h3>Join an existing workspace</h3>
+    <p>
+      Give this team a name on this computer. Your existing account determines
+      which projects you can open.
+    </p>
+    <form class="setup" on:submit|preventDefault={() => edit("create")}>
+      <label class="wide"
+        >Team name<input
+          class="field"
+          required
+          maxlength="60"
+          placeholder="e.g. TPlusPlus"
+          bind:value={draft}
+        /></label
+      >
+      <label class="wide"
+        >Hosting service<select bind:value={provider}>
+          <option value="gitea">Gitea</option><option value="github"
+            >GitHub</option
+          >
+        </select></label
+      >
+      {#if provider !== "github"}
+        <label class="wide"
+          >Team server address<input
+            class="field"
+            required
+            placeholder="git.tplusplus.co"
+            bind:value={host}
+          /></label
+        >
+      {/if}
+      <button
+        class="primary wide"
+        disabled={busy ||
+          !draft.trim() ||
+          (provider !== "github" && !host.trim())}
+        >Continue to sign in <ArrowRight size={16} /></button
+      >
+    </form>
+  {:else if view === "create"}
     <label class="field-label" for="workspace-name">New workspace</label>
     <form on:submit|preventDefault={() => edit("create")}>
       <input
@@ -245,6 +394,7 @@
       >
     </form>
   {:else if space}
+    <h3>{space.name}</h3>
     <section>
       <div class="bar">
         <strong><Server size={16} /> Workspace settings</strong>
@@ -334,13 +484,18 @@
     {#each space.projects as p}
       <div class="bar item">
         <button
-          disabled={busy || p === current}
+          disabled={busy || (p === current && active === name)}
           on:click={() => {
             dialog.close();
-            openProject(p);
+            if (p === current) opened(p, name);
+            else openProject(p, name, true);
           }}
           ><FolderGit2 size={17} /><span
-            >{short(p)}{p === current ? " · Open" : ""}<small>{p}</small></span
+            >{short(p)}{p === current && active === name
+              ? " · Open"
+              : p === last(space)
+                ? " · Last used"
+                : ""}<small>{p}</small></span
           ></button
         >
         <button
@@ -454,7 +609,6 @@
     width: min(630px, 90vw);
   }
   .bar,
-  .chips,
   form {
     display: flex;
     align-items: center;
@@ -467,8 +621,19 @@
     margin: 0;
     flex: none;
   }
-  .chips {
-    flex-wrap: wrap;
+  .join-card {
+    margin: 8px 0 18px;
+  }
+  .resume {
+    flex: 1;
+    justify-content: flex-start;
+  }
+  .resume span {
+    flex: 1;
+  }
+  .resume small {
+    margin: 3px 0 0;
+    color: var(--muted);
   }
   .item {
     background: var(--tint);

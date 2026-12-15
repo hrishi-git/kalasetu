@@ -396,6 +396,12 @@ pub async fn workspace_edit(
             }
         }
         update_spaces(&mut all, &action, &name, root, account)?;
+        // Validate before persisting so a bad server cannot leave an empty shortcut.
+        if action == "create" {
+            if let Some(config) = settings {
+                all.last_mut().ok_or("Choose a workspace.")?.settings = Some(config.validate()?);
+            }
+        }
     }
     let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

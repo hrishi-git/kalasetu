@@ -1,5 +1,11 @@
 # KalaSetu progress
 
+## Join and resume workspaces · unreleased
+
+Workspaces now separates joining a team with its Git provider from creating a local workspace. Selecting a saved team restores its last successfully opened project. Manage opens its projects and settings. The workspace list and last selection are local to this computer.
+
+Svelte checks, six file tests and 36 Rust tests passed. Five optional tests were skipped. Simulated Edge tests covered Gitea and GitHub sign-in entry, shared projects, resuming after reload and missing folders. Next test a real team account with two authorised projects and restart the desktop app before switching back.
+
 ## Workspace switcher · unreleased
 
 The project sidebar shows the current workspace under Home. Shared projects can change workspace in place. Choosing another team opens its project list without reassigning the open folder. Unassigned projects show No workspace.
