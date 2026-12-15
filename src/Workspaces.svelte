@@ -49,7 +49,7 @@
     draft = "",
     error = "",
     busy = false;
-  let view: "list" | "join" | "create" | "details" = "list";
+  let view: "list" | "create" | "details" = "list";
   const lastKey = (team: string) => "kalasetu.lastProject." + team;
   function last(team: Space) {
     const saved = localStorage.getItem(lastKey(team.name));
@@ -101,7 +101,7 @@
       team?.settings?.provider ??
       (server === "https://github.com" ? "github" : "gitea");
     host = provider === "github" ? "" : server;
-    editing = !!team && !team.settings;
+    editing = false;
     error = "";
   }
   async function load() {
@@ -190,7 +190,8 @@
         action,
         name: target,
         settings:
-          action === "configure" || (action === "create" && view === "join")
+          action === "configure" ||
+          (action === "create" && provider !== "local")
             ? {
                 vcs: "git",
                 policy: {
@@ -216,10 +217,10 @@
       });
       if (action === "configure") choose(target);
       if (action === "create") {
-        const join = view === "join";
+        const signIn = provider === "gitea" || provider === "github";
         details(target);
         draft = "";
-        if (join) {
+        if (signIn) {
           const server = spaces.find((w) => w.name === target)?.settings
             ?.server;
           if (server) browse({ server, login: "" });
@@ -275,35 +276,6 @@
     >
   {/if}
   {#if view === "list"}
-    <section class="join-card">
-      <strong><Building2 size={18} />Already part of a team?</strong>
-      <p>
-        Sign in with your team’s Gitea or GitHub account to find your projects.
-      </p>
-      <button
-        class="primary"
-        disabled={busy}
-        on:click={() => {
-          choose("");
-          provider = "gitea";
-          host = "";
-          draft = "";
-          view = "join";
-        }}>Join an existing workspace <ArrowRight size={16} /></button
-      >
-    </section>
-    <div class="bar">
-      <h3>Your workspaces</h3>
-      <button
-        class="secondary"
-        disabled={busy}
-        on:click={() => {
-          draft = "";
-          error = "";
-          view = "create";
-        }}><Plus size={15} />New workspace</button
-      >
-    </div>
     {#each spaces as team}
       {@const root = last(team)}
       <div class="bar item">
@@ -336,18 +308,26 @@
       </div>
     {:else}
       {#if !busy}<small
-          >No saved workspaces yet. Create one to organise local projects.</small
+          >Add a workspace to connect your team’s server or organise local
+          projects.</small
         >{/if}
     {/each}
-  {:else if view === "join"}
-    <h3>Join an existing workspace</h3>
-    <p>
-      Give this team a name on this computer. Your existing account determines
-      which projects you can open.
-    </p>
+    <button
+      class="secondary create"
+      disabled={busy}
+      on:click={() => {
+        choose("");
+        provider = "gitea";
+        host = "";
+        draft = "";
+        view = "create";
+      }}><Plus size={15} />New workspace</button
+    >
+  {:else if view === "create"}
+    <h3>New workspace</h3>
     <form class="setup" on:submit|preventDefault={() => edit("create")}>
       <label class="wide"
-        >Team name<input
+        >Workspace name<input
           class="field"
           required
           maxlength="60"
@@ -360,9 +340,11 @@
           <option value="gitea">Gitea</option><option value="github"
             >GitHub</option
           >
+          <option value="other">Other Git server</option>
+          <option value="local">Local projects only</option>
         </select></label
       >
-      {#if provider !== "github"}
+      {#if provider === "gitea" || provider === "other"}
         <label class="wide"
           >Team server address<input
             class="field"
@@ -376,21 +358,11 @@
         class="primary wide"
         disabled={busy ||
           !draft.trim() ||
-          (provider !== "github" && !host.trim())}
-        >Continue to sign in <ArrowRight size={16} /></button
-      >
-    </form>
-  {:else if view === "create"}
-    <label class="field-label" for="workspace-name">New workspace</label>
-    <form on:submit|preventDefault={() => edit("create")}>
-      <input
-        class="field"
-        placeholder="Company or team name"
-        id="workspace-name"
-        maxlength="60"
-        bind:value={draft}
-      /><button class="primary" disabled={busy || !draft.trim()}
-        ><Plus size={16} />Create</button
+          ((provider === "gitea" || provider === "other") && !host.trim())}
+        >{provider === "github" || provider === "gitea"
+          ? "Continue to sign in"
+          : "Create workspace"}
+        <ArrowRight size={16} /></button
       >
     </form>
   {:else if space}
@@ -398,13 +370,13 @@
     <section>
       <div class="bar">
         <strong><Server size={16} /> Workspace settings</strong>
-        {#if space.settings}<button
-            disabled={busy}
-            on:click={() => {
-              if (editing) choose(name);
-              else editing = true;
-            }}><Settings size={15} />{editing ? "Cancel" : "Edit"}</button
-          >{/if}
+        <button
+          disabled={busy}
+          on:click={() => {
+            if (editing) choose(name);
+            else editing = true;
+          }}><Settings size={15} />{editing ? "Cancel" : "Edit"}</button
+        >
       </div>
       {#if editing}
         <form class="setup" on:submit|preventDefault={() => edit("configure")}>
@@ -478,6 +450,8 @@
             } else browse();
           }}>Join a project <ArrowRight size={15} /></button
         >
+      {:else}
+        <small>Local projects only. Choose Edit to connect a server.</small>
       {/if}
     </section>
     <h3>Projects</h3>
@@ -621,8 +595,8 @@
     margin: 0;
     flex: none;
   }
-  .join-card {
-    margin: 8px 0 18px;
+  .create {
+    margin-top: 12px;
   }
   .resume {
     flex: 1;

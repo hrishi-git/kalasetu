@@ -1,5 +1,9 @@
 # KalaSetu progress
 
+## Workspace list · unreleased
+
+Saved workspaces open directly from the list. New workspace covers provider sign-in and local folders. Edge simulations verified project resume after switching and reload, missing folders, Gitea sign-in entry and local setup. Next check the same flow with a real team login on Windows.
+
 ## Join and resume workspaces · unreleased
 
 Workspaces now separates joining a team with its Git provider from creating a local workspace. Selecting a saved team restores its last successfully opened project. Manage opens its projects and settings. The workspace list and last selection are local to this computer.

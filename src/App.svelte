@@ -948,7 +948,7 @@
             {#each workspaceNames as name, i}
               <option value={i + 1}>{name}</option>
             {/each}
-            <option value={-1}>Join or manage workspaces…</option>
+            <option value={-1}>Manage workspaces…</option>
           </select>
         </div>
         <ChevronDown size={15} />
