@@ -34,12 +34,14 @@
   export let current: string;
   export let recent: string[];
   export let active = "";
+  export let workspaceNames: string[] = [];
   export let openProject: (root: string, workspace?: string) => void;
   export let connect: (a: Account | undefined, workspace: string) => void;
   let dialog: HTMLDialogElement,
     spaces: Space[] = [],
     profiles: Account[] = [],
     name = "",
+    projectSpace = "",
     draft = "",
     error = "",
     busy = false;
@@ -48,8 +50,10 @@
     a.server === b.server && a.login === b.login;
   const short = (p: string) => p.split(/[\\/]/).pop();
   $: space = spaces.find((w) => w.name === name);
+  $: workspaceNames = spaces.map((w) => w.name);
   $: active =
     spaces.find((w) => w.name === name && w.projects.includes(current))?.name ??
+    spaces.find((w) => w.name === projectSpace && w.projects.includes(current))?.name ??
     spaces.find((w) => w.projects.includes(current))?.name ??
     "";
   $: available = [...new Set([current, ...recent])].filter(
@@ -62,6 +66,8 @@
       !space?.accounts.some((b) => same(a, b)),
   );
   function choose(n: string) {
+    // Browsing a different team must not change the open project's policy.
+    if (active) projectSpace = active;
     name = n;
     localStorage.setItem("kalasetu.space", n);
     adding = !n;
@@ -89,14 +95,14 @@
     editing = !!team && !team.settings;
     error = "";
   }
-  async function load() {
+  async function load(preferred = "") {
     busy = true;
     try {
       [spaces, profiles] = await Promise.all([
         invoke<Space[]>("workspaces"),
         invoke<Account[]>("profiles"),
       ]);
-      const saved = localStorage.getItem("kalasetu.space");
+      const saved = preferred || localStorage.getItem("kalasetu.space");
       choose(
         spaces.find((w) => w.name === saved)?.name ?? spaces[0]?.name ?? "",
       );
@@ -121,11 +127,19 @@
       account,
     });
   }
-  export function open() {
+  export function switchWorkspace(target: string) {
+    if (target && spaces.some(w => w.name === target && w.projects.includes(current))) {
+      report("Switch workspace");
+      choose(target);
+    } else {
+      open(target || active);
+    }
+  }
+  export function open(preferred = "") {
     report("Open workspaces");
     dialog.showModal();
     draft = "";
-    load();
+    load(preferred);
   }
   async function edit(
     action: string,

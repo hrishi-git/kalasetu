@@ -1,5 +1,11 @@
 # KalaSetu progress
 
+## Workspace switcher · unreleased
+
+The project sidebar shows the current workspace under Home. Shared projects can change workspace in place. Choosing another team opens its project list without reassigning the open folder. Unassigned projects show No workspace.
+
+Windows checks covered Svelte, six file tests, 36 Rust tests and a simulated Edge run for shared, separate and unassigned projects. Five optional Rust tests were skipped. Next, try a shared test folder in two real workspaces with different large-file settings, switch in the sidebar and verify the active team's suggestions.
+
 ## 2026-12-15 · v0.11.5 Studio preview
 
 - 0.11.0–0.11.2 introduced permission-aware discovery, a self-hosted Rust and SQLite service, Gitea OAuth with PKCE, an administrator dashboard and single-use enrollment codes for private HTTPS projects.

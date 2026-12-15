@@ -103,6 +103,7 @@
   let spaces: Workspaces,
     branches: Branches,
     activeSpace = "",
+    workspaceNames: string[] = [],
     current: Entry | undefined;
   async function branchDone(msg: string) {
     picked = [];
@@ -634,6 +635,7 @@
   current={project?.root ?? ""}
   {recent}
   bind:active={activeSpace}
+  bind:workspaceNames
   openProject={openRecent}
   connect={(a, name) => accounts.open(a, name)}
 />
@@ -920,7 +922,31 @@
         disabled={busy || !!assetBusy}
         on:click={home}><House size={18} />Home</button
       >
-      {#if activeSpace}<div class="eyebrow">{activeSpace}</div>{/if}
+      <div class="workspace-picker">
+        <Building2 size={17} />
+        <div>
+          <small>Workspace</small>
+          <select
+            aria-label="Switch workspace"
+            title={activeSpace || "Choose a workspace"}
+            disabled={busy || !!assetBusy}
+            value={activeSpace ? workspaceNames.indexOf(activeSpace) + 1 : 0}
+            on:change={(event) => {
+              const picker = event.currentTarget;
+              const target = workspaceNames[Number(picker.value) - 1];
+              picker.value = String(workspaceNames.indexOf(activeSpace) + 1);
+              spaces.switchWorkspace(target ?? "");
+            }}
+          >
+            {#if !activeSpace}<option disabled value={0}>No workspace</option>{/if}
+            {#each workspaceNames as name, i}
+              <option value={i + 1}>{name}</option>
+            {/each}
+            <option value={-1}>{workspaceNames.length ? "Manage workspaces…" : "Create workspace…"}</option>
+          </select>
+        </div>
+        <ChevronDown size={15} />
+      </div>
       <div
         style="display:flex;align-items:center;gap:8px;border-radius:12px"
         class="project"
