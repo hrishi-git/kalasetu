@@ -1,5 +1,13 @@
 # KalaSetu progress
 
+## 2026-12-15 · v0.11.5 Studio preview
+
+- 0.11.0–0.11.2 introduced permission-aware discovery, a self-hosted Rust and SQLite service, Gitea OAuth with PKCE, an administrator dashboard and single-use enrollment codes for private HTTPS projects.
+- 0.11.3–0.11.5 added configurable offline leases, read-only publishing controls, offboarding and cleanup requests, local recovery checks and audited device acknowledgments.
+- Passed Windows frontend checks, 6 Node tests, 36 default Rust tests and 2 optional integration tests. Passed 2 Studio loopback tests on Windows and Linux. The [Linux Compose run](https://github.com/hrishi-git/kalasetu/actions/runs/49468015519) built the image, started the service, checked the sign-in page and database, restarted the service and ran the API tests.
+- Limitations — Studio manages enrolled copies through KalaSetu. Files are unencrypted and usable with other tools. Cleanup requires local confirmation, checks local origin refs and moves a verified folder to the Recycle Bin. The device reports the outcome. Administrators must revoke repository access separately in Gitea.
+- Next manual test — deploy behind HTTPS using [the setup guide](studio/README.md). Use a disposable private repository, a reader and a writer. Check role changes, offline expiry and offboarding with a disconnected device. Preserve unpublished work, decline cleanup, retry and confirm recycling on a clean disposable clone. Verify the dashboard after restart. Live user authentication, an actual Recycle Bin move and upgrading from 0.10.0 on a clean PC remain unverified.
+
 ## 2026-12-15 · v0.10.0 Windows preview
 
 - Added automatic startup checks and manual app updates in Settings. The Windows x64 updater restricts the release URL, requires a signed version and verifies the MSI before installation. The initial MSI has no Windows publisher signature.

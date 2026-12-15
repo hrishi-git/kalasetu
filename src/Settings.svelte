@@ -53,6 +53,8 @@
     if (automatic) void check(true);
   });
   export let editors: () => void;
+  export let studio: () => void;
+  export let attention: boolean;
   export let expert: boolean;
   export let project: boolean;
   export let large: () => void;
@@ -108,7 +110,7 @@
         localStorage.setItem("kalasetu.updateCheck", String(automatic));
       }}
       ><span
-        >KalaSetu 0.10.0<small
+        >KalaSetu 0.11.5<small
           >Automatically check GitHub for updates at startup</small
         ></span
       ><span class="switch"></span></button
@@ -125,6 +127,15 @@
       >{/if}
     {#if status}<small role="status">{status}</small>{/if}
   </div>
+  <button
+    on:click={() => {
+      dialog.close();
+      studio();
+    }}
+    ><Users size={16} />{attention
+      ? "Studio · Review cleanup"
+      : "Studio · Managed copies"}</button
+  >
   <h3>Theme</h3>
   <ThemePicker />
   <div class="group">

@@ -107,7 +107,7 @@
       <img src={brand} alt="TPlusPlus Interactive" class="brand" /><span
         ><FolderInput size={16} />Drop a project folder here or press
         <kbd>Ctrl + O</kbd></span
-      ><small>v0.10.0</small>
+      ><small>v0.11.5</small>
     </footer>
   </div>
 </main>

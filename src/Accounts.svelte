@@ -16,7 +16,13 @@
   let workspace = "",
     fixed = "";
   type Account = { server: string; login: string };
-  type Link = { full_name: string; clone_url: string; private: boolean };
+  type Link = {
+    full_name: string;
+    clone_url: string;
+    private: boolean;
+    permissions?: { push: boolean };
+    archived: boolean;
+  };
   type Page = { account: Account; repos: Link[]; more: boolean };
   let dialog: HTMLDialogElement;
   let list: Account[] = [];
@@ -153,7 +159,11 @@
             if (results) join(repo.clone_url, results.account, workspace);
           }}
           ><FolderDown size={17} /><span>{repo.full_name}</span
-          >{#if repo.private}<Lock size={14} />{/if}<b>Join</b></button
+          >{#if repo.private}<Lock size={14} />{/if}<b
+            >{repo.archived || repo.permissions?.push === false
+              ? "Join read only"
+              : "Join"}</b
+          ></button
         >
       {:else}<p>No matching projects on this page.</p>{/each}
     </div>

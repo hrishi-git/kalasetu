@@ -13,10 +13,19 @@ pub struct Account {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ProjectLink {
+    #[serde(default)]
+    pub permissions: Option<RepoPermissions>,
+    #[serde(default)]
+    pub archived: bool,
     pub full_name: String,
     pub clone_url: String,
     #[serde(default)]
     pub private: bool,
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RepoPermissions {
+    pub pull: bool,
+    pub push: bool,
 }
 #[derive(Serialize)]
 pub struct Page {
@@ -439,6 +448,9 @@ fn query(
         .map_err(|_| "Could not read the project list.")?;
     let more = repos.len() >= size;
     repos.retain(|r| {
+        if r.permissions.as_ref().is_some_and(|p| !p.pull) {
+            return false;
+        }
         Url::parse(&r.clone_url).is_ok_and(|u| {
             u.origin() == base.origin()
                 && u.username().is_empty()
@@ -548,7 +560,7 @@ mod sign_in_tests {
         let handle = std::thread::spawn(move || {
             for body in [
                 r#"{"login":"artist","email":"Artist+paint@studio.example"}"#,
-                r#"[{"full_name":"team/art","clone_url":"https://studio.example/team/art.git"},{"full_name":"other","clone_url":"https://wrong.example/repo"}]"#,
+                r#"[{"full_name":"team/art","clone_url":"https://studio.example/team/art.git","permissions":{"pull":true,"push":false}},{"full_name":"team/hidden","clone_url":"https://studio.example/team/hidden.git","permissions":{"pull":false,"push":false}},{"full_name":"other","clone_url":"https://wrong.example/repo"}]"#,
             ] {
                 let (mut stream, _) = listener.accept().unwrap();
                 let headers = BufReader::new(&stream)
@@ -572,6 +584,7 @@ mod sign_in_tests {
         handle.join().unwrap();
         assert_eq!(result.account.login, "artist");
         assert_eq!(result.repos.len(), 1);
+        assert!(!result.repos[0].permissions.as_ref().unwrap().push);
         assert_ne!(key("One", &result.account), key("Two", &result.account));
         assert_ne!(key("One", &result.account), key("One", &account));
     }

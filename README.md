@@ -7,13 +7,23 @@
 
 KalaSetu brings together *kala* (art) and *setu* (bridge). We're building a desktop client that lets artists and developers work in the same Git project, each using tools they know.
 
-**v0.10.0 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+**v0.11.5 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
 
-[Download KalaSetu for Windows x64](https://github.com/hrishi-git/kalasetu/releases/download/v0.10.0/KalaSetu_0.10.0_x64_en-US.msi) · [Release notes and SHA-256 checksum](https://github.com/hrishi-git/kalasetu/releases/tag/v0.10.0)
+[Download KalaSetu for Windows x64](https://github.com/hrishi-git/kalasetu/releases/download/v0.11.5/KalaSetu_0.11.5_x64_en-US.msi) · [Release notes and SHA-256 checksum](https://github.com/hrishi-git/kalasetu/releases/tag/v0.11.5)
 
-This preview MSI has no Windows publisher signature. Windows may show an unknown publisher warning. Download it directly from this repository and compare its SHA-256 with the release checksum. If you already use an earlier preview, install 0.10.0 manually once.
+This preview MSI has no Windows publisher signature. Windows may show an unknown publisher warning. Download it directly from this repository and compare its SHA-256 with the release checksum. If you use 0.10.0, choose **Settings → Check for app updates**. Earlier versions need one manual installation.
 
 Starting with 0.10.0, KalaSetu checks GitHub for app updates on startup. You can disable this or check manually in **Settings**. You decide when to install. KalaSetu checks the release address and verifies the download and version against the built-in public key before launching the installer.
+
+## KalaSetu Studio
+
+[Download the Docker Compose package](https://github.com/hrishi-git/kalasetu/releases/download/v0.11.5/KalaSetu-Studio_0.11.5_Docker.zip) and follow the included setup guide. The package includes the Rust service source and builds its image on your Docker host.
+
+[Self-host Studio with Docker Compose](studio/README.md) to manage private Gitea projects with existing Gitea accounts. Studio is optional. The desktop client continues to work without a Studio server.
+
+- **Artists** can open an HTTPS project, choose **Studio** and enter a one-time connection code from their studio website. The server checks the signed-in account's project permissions. Review previously enrolled copies from **Settings → Studio**.
+- **Administrators** can see enrolled devices, set offline limits, block individual copies, offboard an artist and review audit events. Gitea team and repository permissions remain the authority for server access.
+- **Cleanup** is a request to the enrolled device. It requires local confirmation and a clean checkout. Files go to the Windows Recycle Bin. Studio cannot erase backups or unmanaged clones, prevent direct filesystem access or enforce removal on an offline device.
 
 ## Get started
 

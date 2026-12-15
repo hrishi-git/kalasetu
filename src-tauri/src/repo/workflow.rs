@@ -259,7 +259,7 @@ fn draft(root: &Path, s: &Snapshot, req: &Request) -> Result<Review> {
     })
 }
 
-fn origin(root: &Path) -> Result<String> {
+pub(super) fn origin(root: &Path) -> Result<String> {
     let url = git(root, &["remote", "get-url", "origin"])
         .map_err(|_| "This project needs an origin remote. Add one in Git first.")?;
     let push = git(root, &["remote", "get-url", "--push", "--all", "origin"])?;
@@ -293,6 +293,9 @@ fn tip(root: &Path, reference: &str) -> Result<String> {
 }
 
 pub fn prepare(root: &Path, req: Request) -> Result<Review> {
+    if req.action == "share" {
+        crate::managed::check(root, true)?;
+    }
     req.policy.validate()?;
     let s = check(root, &req)?;
     if req.action == "save" {
@@ -471,6 +474,7 @@ pub fn confirm(root: &Path, review: Review) -> Result<String> {
             Ok("Version saved on this computer.".into())
         }
         "share" => {
+            crate::managed::check(root, true)?;
             let reference = format!("refs/heads/{}", req.branch);
             let target = format!("{}:{}", req.head, reference);
             studio::mark(root, &req.branch, &req.head)?;

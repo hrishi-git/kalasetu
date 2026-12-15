@@ -114,7 +114,11 @@ pub async fn reserve_edits(
         return Err("Project changed.".into());
     }
     let policy = workspace_policy(&app, workspace, &root)?;
-    worker(move || studio::reserve_edits(&root, &policy)).await
+    worker(move || {
+        crate::managed::check(&root, true)?;
+        studio::reserve_edits(&root, &policy)
+    })
+    .await
 }
 #[tauri::command]
 pub async fn backup_list(project: State<'_, Project>) -> Result<Vec<recovery::Backup>> {

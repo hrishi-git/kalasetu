@@ -9,6 +9,131 @@ use std::{
 };
 
 pub type Result<T> = std::result::Result<T, String>;
+pub fn studio_remote(root: &Path) -> Result<String> {
+    let url = workflow::origin(root)?;
+    let u = reqwest::Url::parse(&url).map_err(|_| "Studio needs an HTTPS Gitea project.")?;
+    if u.scheme() != "https"
+        || !u.username().is_empty()
+        || u.password().is_some()
+        || u.path().trim_start_matches('/').split('/').count() != 2
+    {
+        return Err("Connect an HTTPS project with no embedded account.".into());
+    }
+    Ok(url)
+}
+pub fn studio_changes(root: &Path) -> Result<usize> {
+    Ok(git(
+        root,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "-uall",
+            "--ignore-submodules=none",
+        ],
+    )?
+    .split_terminator('\0')
+    .filter(|s| !s.is_empty())
+    .count())
+}
+pub fn cleanup_ready(root: &Path, remote: &str) -> Result<()> {
+    if studio_remote(root)? != remote
+        || !root.join(".git").is_dir()
+        || root.join(".git").is_symlink()
+        || root.join(".gitmodules").exists()
+        || [
+            "MERGE_HEAD",
+            "CHERRY_PICK_HEAD",
+            "REVERT_HEAD",
+            "rebase-merge",
+            "rebase-apply",
+            "index.lock",
+        ]
+        .iter()
+        .any(|p| root.join(".git").join(p).exists())
+        || git(root, &["ls-files", "-v", "-z"])?
+            .split_terminator('\0')
+            .any(|entry| !entry.starts_with("H "))
+        || git(root, &["worktree", "list", "--porcelain", "-z"])?
+            .split_terminator('\0')
+            .filter(|s| s.starts_with("worktree "))
+            .count()
+            != 1
+    {
+        return Err(
+            "Use a single standalone checkout with its original server and no submodules.".into(),
+        );
+    }
+    if !git(
+        root,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--ignored",
+            "-uall",
+            "--ignore-submodules=none",
+        ],
+    )?
+    .is_empty()
+    {
+        return Err(
+            "Local, ignored or untracked files remain. Review and preserve them first.".into(),
+        );
+    }
+    git(root, &["rev-parse", "--verify", "HEAD"])?;
+    if !git(
+        root,
+        &[
+            "rev-list",
+            "--max-count=1",
+            "HEAD",
+            "--all",
+            "--not",
+            "--remotes=origin",
+        ],
+    )?
+    .trim()
+    .is_empty()
+        || !git(root, &["stash", "list", "--format=%H"])?.is_empty()
+    {
+        return Err("Local versions or stashes remain. Preserve them before cleanup.".into());
+    }
+    Ok(())
+}
+#[test]
+fn cleanup_guards() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let remote = "https://example.org/team/project.git";
+    git(root, &["init", "-b", "main"]).unwrap();
+    git(root, &["remote", "add", "origin", remote]).unwrap();
+    std::fs::write(root.join(".gitignore"), "cache\n").unwrap();
+    git(root, &["add", "."]).unwrap();
+    git(
+        root,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-m",
+            "test",
+        ],
+    )
+    .unwrap();
+    assert!(cleanup_ready(root, remote).is_err());
+    git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]).unwrap();
+    cleanup_ready(root, remote).unwrap();
+    assert!(cleanup_ready(root, "https://example.org/team/other").is_err());
+    std::fs::write(root.join("cache"), "ignored").unwrap();
+    assert!(cleanup_ready(root, remote).is_err());
+    std::fs::write(root.join("art"), "untracked").unwrap();
+    assert_eq!(studio_changes(root).unwrap(), 1);
+}
 
 #[derive(Serialize, Debug, Clone, PartialEq, Hash)]
 pub struct File {
@@ -240,6 +365,7 @@ fn files(tracked: &str, changes: &str) -> Result<Vec<File>> {
 pub fn scan(folder: &Path) -> Result<Snapshot> {
     let top = git(folder, &["rev-parse", "--show-toplevel"])?;
     let root = Path::new(top.trim_end_matches(['\r', '\n']));
+    crate::managed::check(root, false)?;
     let status = git(
         root,
         &[

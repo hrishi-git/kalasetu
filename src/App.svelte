@@ -27,6 +27,23 @@
   } from "@lucide/svelte";
   import Preview from "./Preview.svelte";
   import Accounts from "./Accounts.svelte";
+  import Managed from "./Managed.svelte";
+  import { Building2 } from "@lucide/svelte";
+  let managed: Managed,
+    readOnly = false,
+    attention = false;
+  function pauseStudio() {
+    if (!project) return;
+    if (busy || assetBusy) {
+      setTimeout(pauseStudio, 500);
+      return;
+    }
+    document
+      .querySelectorAll<HTMLDialogElement>("dialog[open]")
+      .forEach((d) => d.close());
+    home();
+    managed.open();
+  }
   import Editors from "./Editors.svelte";
   import { Blocks } from "@lucide/svelte";
   let editors: Editors;
@@ -588,8 +605,17 @@
 </script>
 
 <svelte:window on:keydown={shortcut} on:focus={() => scan(false)} />
+<Managed
+  bind:this={managed}
+  root={project?.root ?? ""}
+  bind:readOnly
+  bind:attention
+  pause={pauseStudio}
+/>
 <Editors bind:this={editors} root={project?.root ?? ""} />
 <Preferences
+  studio={() => managed.open()}
+  {attention}
   editors={() => editors.open()}
   bind:this={prefs}
   bind:available={availableUpdate}
@@ -960,6 +986,16 @@
         on:click={() => editors.open()}
         ><Blocks size={18} />Creative apps</button
       >
+      <button
+        class="tab"
+        disabled={busy || !!assetBusy}
+        on:click={() => managed.open()}
+        ><Building2 size={18} />{attention
+          ? "Review cleanup"
+          : readOnly
+            ? "Studio · Read only"
+            : "Studio"}</button
+      >
       <div class="spacer"></div>
       <button
         class="tab"
@@ -1005,8 +1041,8 @@
           >
           <button
             class="primary"
-            title={tips.share}
-            disabled={busy || !!assetBusy}
+            title={readOnly ? "Read-only Studio project" : tips.share}
+            disabled={busy || !!assetBusy || readOnly}
             on:click={() => start("share")}
             ><CloudUpload size={18} />{labels.share}</button
           >

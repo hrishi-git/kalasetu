@@ -26,13 +26,17 @@ struct Project(
     Mutex<Option<PathBuf>>,
 );
 
+mod managed;
 impl Project {
     fn current(&self) -> Result<PathBuf> {
-        self.0
+        let root = self
+            .0
             .lock()
             .unwrap()
             .clone()
-            .ok_or("Open a project first.".into())
+            .ok_or("Open a project first.")?;
+        managed::check(&root, false)?;
+        Ok(root)
     }
 }
 
@@ -136,6 +140,9 @@ async fn reservation(
     let _lock = project.2.lock().await;
     let root = project.current()?;
     worker(move || {
+        if action == "lock" || action == "unlock" {
+            managed::check(&root, true)?;
+        }
         let result = repo::assets::reserve(&root, &path, &action)?;
         if action == "unlock" {
             workflow::studio::forget_lock(&root, &path)?
@@ -278,6 +285,10 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Project::default())
+        .setup(|app| {
+            managed::init(app.path().app_data_dir()?.join("studio-devices"))?;
+            Ok(())
+        })
         .manage(activity::Recorder::default())
         .on_webview_event(|webview, event| {
             if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
@@ -299,6 +310,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             updates::check_updates,
+            managed::connect_studio,
+            managed::studio_copies,
+            managed::review_cleanup,
             updates::install_update,
             editors::editor_targets,
             editors::choose_editor,
