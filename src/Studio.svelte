@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DialogHeading from "./DialogHeading.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import {
     ArrowDown,
@@ -267,18 +268,28 @@
 <dialog
   class:wide={view === "merge"}
   bind:this={panel}
+  aria-labelledby="studio-title"
   on:cancel={(e) => {
     if (working) e.preventDefault();
   }}
 >
-  <div class="eyebrow">KALASETU · {branch}</div>
-  <h2>
+  <DialogHeading
+    context={branch}
+    icon={view === "merge"
+      ? GitMerge
+      : view === "locks"
+        ? Lock
+        : ArchiveRestore}
+    id="studio-title"
+    disabled={working}
+    close={() => panel.close()}
+  >
     {view === "merge"
       ? "Combine versions"
       : view === "locks"
         ? "Automatic reservations"
         : "Recover previous edits"}
-  </h2>
+  </DialogHeading>
   {#if working}
     <p>Checking files…</p>
     <progress aria-label="Working"></progress>
@@ -381,27 +392,33 @@
   {/if}
   {#if issue}<p class="problem" role="alert">{issue}</p>{/if}
   <div class="actions">
-    <button disabled={working} on:click={() => panel.close()}>Close</button>
+    <button disabled={working} on:click={() => panel.close()}
+      ><X size={16} />Close</button
+    >
     {#if view === "locks"}<button
         class="primary"
         disabled={working}
         on:click={() => apply()}
-        >{state?.automatic ? "Turn off" : "Enable for this project"}</button
+        ><Lock size={16} />{state?.automatic
+          ? "Turn off"
+          : "Enable for this project"}</button
       >
     {:else if view === "merge" && plan}<button
         class="primary"
         disabled={working || choices.size !== plan.conflicts.length}
         title="Git merge · Create a local merge commit"
         on:click={() => apply()}
-        >{expert ? "Merge locally" : "Combine locally"}</button
+        ><GitMerge size={16} />{expert
+          ? "Merge locally"
+          : "Combine locally"}</button
       >{/if}
   </div>
 </dialog>
 
 <style>
   .studio {
-    background: #191b20;
-    border-bottom: 1px solid #303138;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
     min-width: 0;
   }
   .summary {
@@ -426,7 +443,7 @@
     flex-wrap: wrap;
   }
   .strip span {
-    color: #c3c5cd;
+    color: var(--muted);
     margin: 0 5px;
   }
   .strip button,
@@ -439,14 +456,14 @@
     color: var(--gold);
   }
   .strip .on {
-    color: #84dfae;
+    color: var(--positive);
   }
   .space {
     flex: 1;
   }
   .info {
-    background: #32291b;
-    color: #ffda84;
+    background: var(--alert-bg);
+    color: var(--alert);
     max-height: 86px;
     overflow: auto;
     overflow-wrap: anywhere;
@@ -456,7 +473,7 @@
     min-width: 150px;
   }
   .info button {
-    border: 1px solid #665632;
+    border: 1px solid var(--line);
   }
   .wide {
     width: min(730px, 91vw);
@@ -469,11 +486,11 @@
   }
   .sides button {
     min-width: 0;
-    background: #15161a;
+    background: var(--base);
     min-height: 145px;
     flex-direction: column;
     justify-content: center;
-    border: 2px solid #454650;
+    border: 2px solid var(--line);
   }
   pre {
     width: 100%;

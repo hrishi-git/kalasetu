@@ -1,5 +1,12 @@
 # KalaSetu progress
 
+## 2026-12-15 · v0.5.1 Windows preview
+
+- Replaced the mixed welcome actions with four matching icon buttons, a searchable recent-project panel and a drag-and-drop hint. Pearl is the default. Midnight and TPlusPlus use dark surfaces. The theme picker in the welcome header and project sidebar remembers the selection locally.
+- Shared glass styling, named dialog headings, icons, close controls, form fields and button styles now cover the in-app dialogs. Windows still draws its own file pickers and credential prompts.
+- Passed the frontend check, three Node tests and 21 default Rust tests. Built the standalone executable and unsigned MSI. Checked all three welcome themes, theme persistence after restart, workspace creation form, clone dialog, Escape dismissal and branch dialog on Windows. A disposable project exposed an old dark background behind Pearl file rows. Removed it and checked the corrected release executable.
+- Next manual test at high display scaling: open five disposable projects, restart, search by folder name and verify keyboard navigation through the theme selector and recent projects. Check the project review and conflict dialogs in all themes. Clean-machine installation is still unverified.
+
 ## 2026-12-14 · v0.5.0 Windows preview
 
 - Named local workspaces group project paths and multiple GitHub or Gitea account shortcuts. The version-control selector separates Git from hosting providers. New account-based HTTPS clones set a host-specific username in the new checkout. Existing repository settings stay intact.

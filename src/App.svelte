@@ -9,7 +9,9 @@
     RefreshCw,
     Search,
     FolderGit2,
-    ArrowRight,
+    Undo2,
+    ClipboardCheck,
+    Link2,
     CircleCheck,
     X,
     AlertCircle,
@@ -32,7 +34,17 @@
   import Studio from "./Studio.svelte";
   import logo from "../assets/kalasetu.svg";
   import brand from "../assets/tplusplus.png";
-  import bridge from "../assets/bridge.svg";
+  import Welcome from "./Welcome.svelte";
+  import ThemePicker from "./ThemePicker.svelte";
+  import DialogHeading from "./DialogHeading.svelte";
+  const actionIcons = {
+    save: Save,
+    share: CloudUpload,
+    join: Link2,
+    lfs: HardDrive,
+    discard: Undo2,
+    update: CloudDownload,
+  };
 
   import FileBrowser from "./FileBrowser.svelte";
   import FileStatus from "./FileStatus.svelte";
@@ -479,21 +491,25 @@
 />
 <dialog
   bind:this={modal}
+  aria-labelledby="action-title"
   on:cancel={(e) => {
     if (busy) e.preventDefault();
   }}
 >
-  <div class="eyebrow">
-    KALASETU · {action === "join" ? "NEW PROJECT" : project?.name}
-  </div>
-  <h2>
+  <DialogHeading
+    id="action-title"
+    icon={actionIcons[action]}
+    context={action === "join" ? "" : project?.name}
+    disabled={busy}
+    close={() => modal.close()}
+  >
     {selecting
       ? expert
         ? "Commit changes before push"
         : "Choose files to upload"
       : (review && expert ? gitLabels[action] + " · " : "") +
         (review?.title ?? labels[action])}
-  </h2>
+  </DialogHeading>
   {#if saved}<p class="saved">
       Saved on this computer. Confirm before uploading.
     </p>{/if}
@@ -570,12 +586,13 @@
         />{/if}
     {:else if action === "join"}
       <p>
-        Paste a trusted GitHub, Gitea or other Git address. Use your existing
-        Git credentials or SSH key.
+        Paste the project link from GitHub, Gitea or another Git host. You’ll
+        choose an empty folder next.
       </p>
+      <label class="field-label" for="clone-address">Project link</label>
       <input
         class="field"
-        aria-label="Clone address"
+        id="clone-address"
         placeholder="https://server/team/project.git"
         autocomplete="off"
         bind:value={url}
@@ -605,19 +622,22 @@
       >
     {/if}
     <div class="actions">
-      <button on:click={() => modal.close()}>Cancel</button>
+      <button on:click={() => modal.close()}><X size={16} />Cancel</button>
       {#if selecting}<button
           class="primary"
           disabled={!!picked.length && !message.trim()}
           on:click={reviewSelection}
-          >{picked.length ? "Review files" : "Review saved versions"}</button
+          ><ClipboardCheck size={16} />{picked.length
+            ? "Review files"
+            : "Review saved versions"}</button
         >
       {:else if review}<button
           class="primary"
           class:reverting={action === "discard"}
           title={tips[action]}
           on:click={execute}
-          >{sharing && action === "save"
+          ><svelte:component this={actionIcons[action]} size={16} />{sharing &&
+          action === "save"
             ? expert
               ? "Commit and review push"
               : "Save and review upload"
@@ -626,12 +646,15 @@
       {:else if action === "join"}<button
           class="primary"
           disabled={!url.trim()}
-          on:click={execute}>Choose folder</button
+          on:click={execute}><FolderOpen size={17} />Choose folder</button
         >
       {:else}<button
           class="primary"
           disabled={action === "save" && !message.trim()}
-          on:click={prepare}>{problem ? "Retry" : "Review"}</button
+          on:click={prepare}
+          >{#if problem}<RefreshCw size={16} />{:else}<ClipboardCheck
+              size={16}
+            />{/if}{problem ? "Retry" : "Review"}</button
         >{/if}
     </div>
   {/if}
@@ -649,7 +672,11 @@
 {/if}
 
 <dialog bind:this={switcher} aria-labelledby="recent-heading">
-  <h2 id="recent-heading">Recent projects</h2>
+  <DialogHeading
+    id="recent-heading"
+    icon={Clock3}
+    close={() => switcher.close()}>Recent projects</DialogHeading
+  >
   <RecentProjects
     paths={recent}
     current={project?.root}
@@ -658,7 +685,7 @@
     forget={forgetRecent}
   />
   <div class="actions">
-    <button on:click={() => switcher.close()}>Cancel</button>
+    <button on:click={() => switcher.close()}><X size={16} />Cancel</button>
     <button class="primary" on:click={() => openRecent()}
       ><FolderOpen size={17} />Open another folder</button
     >
@@ -666,69 +693,16 @@
 </dialog>
 
 {#if !project}
-  <main class="welcome" class:returning={recent.length > 0}>
-    <div class="intro">
-      <div class="homehead">
-        <div class="wordmark"><img src={logo} alt="" />KalaSetu</div>
-        <button class="secondary" disabled={busy} on:click={() => spaces.open()}
-          ><Building2 size={17} />Workspaces</button
-        >
-      </div>
-      <section>
-        {#if recent.length}
-          <h1>Recent projects</h1>
-          <RecentProjects
-            paths={recent}
-            disabled={busy}
-            open={openRecent}
-            forget={forgetRecent}
-          />
-        {:else}
-          <div class="eyebrow">VERSION CONTROL FOR ARTISTS</div>
-          <h1>Your work,<br />version by <em>version.</em></h1>
-          <p>
-            See what changed, preview your artwork and explore your project’s
-            history in one place.
-          </p>
-        {/if}
-        <div class="open-actions">
-          <button class="primary" disabled={busy} on:click={() => scan(true)}
-            ><FolderOpen size={20} />{busy
-              ? "Opening…"
-              : "Open project"}<ArrowRight size={19} /></button
-          >
-          <small
-            >Drop a trusted Git folder here or press <kbd>Ctrl O</kbd></small
-          >
-          <button
-            class="secondary browse"
-            disabled={busy}
-            on:click={() => accounts.open()}
-            ><Users size={18} />Browse Gitea and GitHub</button
-          >
-          <button
-            class="join"
-            disabled={busy}
-            title={tips.join}
-            on:click={() => start("join")}
-            ><FolderDown size={18} />{expert
-              ? "Clone from URL"
-              : "Join project from a link"}</button
-          >
-        </div>
-      </section>
-      <footer>
-        <img class="brand" src={brand} alt="TPlusPlus Interactive" /><span
-          >v0.5.0 · Desktop preview</span
-        >
-      </footer>
-    </div>
-    <img
-      class="art"
-      src={bridge}
-      alt="An arched bridge over a river at sunset"
-    />
-  </main>
+  <Welcome
+    {busy}
+    {expert}
+    {recent}
+    open={openRecent}
+    forget={forgetRecent}
+    workspaces={() => spaces.open()}
+    accounts={() => accounts.open()}
+    join={() => start("join")}
+  />
 {:else}
   <Branches
     bind:this={branches}
@@ -835,6 +809,7 @@
         title="Switch between artist-friendly labels and traditional Git terms"
         >Expert mode<span class="switch"></span></button
       >
+      <ThemePicker compact />
       <img class="brand" src={brand} alt="TPlusPlus Interactive" />
     </aside>
     <section class="content">

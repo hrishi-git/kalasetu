@@ -7,7 +7,18 @@
 
 KalaSetu brings together *kala* (art) and *setu* (bridge). We're building a desktop client that lets artists and developers work in the same Git project, each using tools they know.
 
-**v0.5.0 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+**v0.5.1 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+
+## Get started
+
+| If you have… | Choose |
+| --- | --- |
+| A folder on this computer | **Open project** or press Ctrl+O |
+| An account and a project to find | **Browse GitHub & Gitea** |
+| A project address | **Join from a link** or **Clone from URL** in Expert mode |
+| Multiple teams or accounts to organize | **Workspaces** |
+
+Choose **Pearl** for light glass, **Midnight** for navy and teal or **TPlusPlus** for charcoal, yellow and red. Change themes at the top of the welcome screen or using the three swatches in the project sidebar. KalaSetu remembers the selection on this computer. Windows controls native file pickers and credential prompts.
 
 ## Workspaces
 
@@ -19,7 +30,7 @@ New HTTPS clones from a connected account use that account’s username for its 
 
 ## Recent projects
 
-The welcome screen shows the last five projects you opened on this computer, newest first. Each shortcut shows its project name and folder. Hover for the full path. In a project, choose **Recent projects** in the sidebar or click the project name to switch. Removing a shortcut leaves the project on disk.
+The welcome screen shows the last five projects you opened on this computer, newest first. Each shortcut shows its project name and folder. Search by project name or folder and hover for the full path. In a project, choose **Recent projects** in the sidebar or click the project name to switch. Removing a shortcut leaves the project on disk.
 
 ## Workspace toolbar
 
@@ -70,7 +81,7 @@ Install the Windows MSI or run `kalasetu.exe`. You'll need Git for Windows on yo
 
 Choose **Open project** (Ctrl+O) or drop a trusted project folder onto the window. A subfolder works too. The app refreshes when you return to it or press F5.
 
-To find a project online, choose **Browse Gitea and GitHub**. For GitHub, use your existing sign-in or **Sign in again** in a browser. For Gitea, enter your HTTPS server address and username. Choose **Use new token** to enter an access token in the Windows password prompt. Give it access to your profile and the repositories you need, including write access if you plan to share. Select a project and choose an empty folder. Forgetting an account shortcut leaves your Windows credentials in place.
+To find a project online, choose **Browse GitHub & Gitea**. For GitHub, use your existing sign-in or **Sign in again** in a browser. For Gitea, enter your HTTPS server address and username. Choose **Use new token** to enter an access token in the Windows password prompt. Give it access to your profile and the repositories you need, including write access if you plan to share. Select a project and choose an empty folder. Forgetting an account shortcut leaves your Windows credentials in place.
 
 ### Find and protect artwork
 

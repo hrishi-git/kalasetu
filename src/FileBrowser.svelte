@@ -251,7 +251,7 @@
     margin-left: auto;
   }
   .folder {
-    color: #c8c9d1;
+    color: var(--muted);
     font-weight: 600;
     font-size: 12px;
     grid-column: 1/-1;
@@ -259,7 +259,7 @@
     overflow-wrap: anywhere;
   }
   .folder :global(svg) {
-    color: #dbb568;
+    color: var(--gold);
   }
   .entry {
     border: 1px solid transparent;
@@ -269,11 +269,11 @@
     gap: 3px;
   }
   .entry:hover {
-    background: #202126;
+    background: var(--hover);
   }
   .entry.chosen {
-    border-color: #746036;
-    background: #302a1e;
+    border-color: var(--gold);
+    background: var(--focus);
   }
   .entry.marked {
     box-shadow: inset 3px 0 var(--gold);
@@ -331,7 +331,7 @@
   }
   .grid .entry {
     position: relative;
-    background: #22232a;
+    background: var(--panel);
     align-items: stretch;
     flex-direction: column;
   }

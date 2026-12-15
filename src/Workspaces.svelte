@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DialogHeading from "./DialogHeading.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import {
@@ -113,37 +114,40 @@
   }
 </script>
 
-<dialog bind:this={dialog} aria-label="Workspaces">
-  <div class="bar">
-    <h2>Workspaces</h2>
-    <button aria-label="Close workspaces" on:click={() => dialog.close()}
-      ><X size={18} /></button
-    >
-  </div>
+<dialog bind:this={dialog} aria-labelledby="space-title">
+  <DialogHeading
+    id="space-title"
+    icon={Building2}
+    disabled={busy}
+    close={() => dialog.close()}>Workspaces</DialogHeading
+  >
   <p>
-    Group projects and signed-in accounts by company. Switching workspaces keeps
-    your other accounts connected.
+    Keep a team’s projects and accounts together. Switch teams without signing
+    out.
   </p>
-  <div class="chips">
-    {#each spaces as w}<button
-        class:active={w.name === name && !adding}
-        disabled={busy}
-        on:click={() => choose(w.name)}><Building2 size={16} />{w.name}</button
-      >{/each}
-    <button class="secondary" disabled={busy} on:click={() => (adding = true)}
-      ><Plus size={15} />New workspace</button
-    >
-  </div>
+  {#if spaces.length}<div class="chips">
+      {#each spaces as w}<button
+          class:active={w.name === name && !adding}
+          disabled={busy}
+          on:click={() => choose(w.name)}
+          ><Building2 size={16} />{w.name}</button
+        >{/each}
+      <button class="secondary" disabled={busy} on:click={() => (adding = true)}
+        ><Plus size={15} />New workspace</button
+      >
+    </div>
+  {/if}
   {#if adding}
+    <label class="field-label" for="workspace-name">New workspace</label>
     <form on:submit|preventDefault={() => edit("create")}>
       <input
         class="field"
         placeholder="Company or team name"
-        aria-label="Workspace name"
+        id="workspace-name"
         maxlength="60"
         bind:value={draft}
-      /><button class="secondary" disabled={busy || !draft.trim()}
-        >Create</button
+      /><button class="primary" disabled={busy || !draft.trim()}
+        ><Plus size={16} />Create</button
       >
     </form>
   {:else if space}
@@ -237,11 +241,15 @@
   .bar {
     justify-content: space-between;
   }
+  form .primary {
+    margin: 0;
+    flex: none;
+  }
   .chips {
     flex-wrap: wrap;
   }
   .item {
-    background: #27292f;
+    background: var(--tint);
     margin-bottom: 6px;
     border-radius: 10px;
   }

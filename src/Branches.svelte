@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DialogHeading from "./DialogHeading.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import {
     GitBranch,
@@ -6,7 +7,8 @@
     Plus,
     ArrowRight,
     Check,
-    X,
+    ArrowLeft,
+    Trash2,
   } from "@lucide/svelte";
   export let root: string;
   export let current: string;
@@ -73,19 +75,17 @@
 
 <dialog
   bind:this={dialog}
-  aria-label="Branches"
+  aria-labelledby="branch-title"
   on:cancel={(e) => {
     if (busy) e.preventDefault();
   }}
 >
-  <div class="line">
-    <h2>Branches</h2>
-    <button
-      aria-label="Close branches"
-      disabled={busy}
-      on:click={() => dialog.close()}><X size={18} /></button
-    >
-  </div>
+  <DialogHeading
+    id="branch-title"
+    icon={GitBranch}
+    disabled={busy}
+    close={() => dialog.close()}>Branches</DialogHeading
+  >
   {#if busy}<progress aria-label="Checking branch"></progress>
   {:else if review}
     <h3>{labels[review.action]}</h3>
@@ -124,8 +124,12 @@
         on:click={() => {
           review = null;
           error = "";
-        }}>Back</button
-      ><button class="primary" on:click={apply}>{labels[review.action]}</button>
+        }}><ArrowLeft size={16} />Back</button
+      ><button
+        class="primary"
+        class:reverting={review.action === "end"}
+        on:click={apply}><Check size={16} />{labels[review.action]}</button
+      >
     </div>
   {:else}
     <div class="flow">
@@ -178,7 +182,8 @@
               <button
                 class="secondary"
                 disabled={blocked}
-                on:click={() => choose("switch", b)}>Switch</button
+                on:click={() => choose("switch", b)}
+                ><GitBranch size={16} />Switch</button
               >
               <button
                 class="secondary"
@@ -189,7 +194,8 @@
               <button
                 disabled={blocked || !b.included}
                 title="End only after merging into this branch"
-                on:click={() => choose("end", b)}>End branch</button
+                on:click={() => choose("end", b)}
+                ><Trash2 size={16} />End branch</button
               >
             </div>{/if}
         </div>
@@ -201,7 +207,7 @@
 
 <style>
   .included {
-    color: #88d6ba;
+    color: var(--positive);
   }
   button:disabled {
     cursor: not-allowed;
@@ -221,7 +227,7 @@
     flex-wrap: wrap;
   }
   .flow {
-    background: #2f2a1d;
+    background: var(--focus);
     border-radius: 10px;
     color: var(--gold);
     padding: 14px;
@@ -239,7 +245,7 @@
   }
   .tree {
     margin-left: 7px;
-    border-left: 2px solid #494b58;
+    border-left: 2px solid var(--line);
   }
   .node {
     padding: 6px 0 14px 20px;
@@ -253,7 +259,7 @@
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background: #838595;
+    background: var(--muted);
   }
   .node.here:before {
     background: var(--gold);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DialogHeading from "./DialogHeading.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import {
     FolderDown,
@@ -73,26 +74,31 @@
 
 <dialog
   bind:this={dialog}
+  aria-labelledby="account-title"
   on:cancel={(e) => {
     if (busy) e.preventDefault();
   }}
 >
-  <div class="top">
-    <span class="eyebrow">KALASETU · ACCOUNTS</span><button
-      disabled={busy}
-      aria-label="Close accounts"
-      on:click={() => dialog.close()}><X size={17} /></button
-    >
-  </div>
-  {#if busy}
-    <h2>Connecting to {github ? "GitHub" : "Gitea"}…</h2>
-    <p>Complete sign-in in Git Credential Manager if prompted.</p>
+  <DialogHeading
+    icon={UserRound}
+    id="account-title"
+    disabled={busy}
+    close={() => dialog.close()}
+  >
+    {busy
+      ? "Connecting to " + (github ? "GitHub" : "Gitea") + "…"
+      : results
+        ? workspace
+          ? "Join a project in " + workspace
+          : "Join a project"
+        : "Browse projects"}
+  </DialogHeading>
+  {#if busy}<p>Complete sign-in in Git Credential Manager if prompted.</p>
     <progress aria-label="Loading projects"></progress>
   {:else if results}
     <button class="back" on:click={() => (results = null)}
       ><ArrowLeft size={15} />Accounts</button
     >
-    <h2>{workspace ? "Join a project in " + workspace : "Join a project"}</h2>
     <p>{login} · {server}</p>
     <label
       ><Search size={16} /><input
@@ -126,7 +132,6 @@
       >
     </div>
   {:else}
-    <h2>Find your projects</h2>
     {#if workspace}<p>
         Connecting adds the account to <strong>{workspace}</strong>. Projects
         joined here will appear there too.
@@ -136,7 +141,7 @@
         ><option value="git">Git</option></select
       ></label
     >
-    <small>Choose where your Git projects are hosted.</small>
+
     {#if list.length}
       <div class="profiles">
         {#each list as account}
@@ -154,6 +159,7 @@
     {/if}
     <div class="providers">
       <button
+        aria-pressed={!github}
         class:active={!github}
         on:click={() =>
           select(
@@ -164,6 +170,7 @@
           )}><Server size={17} />Gitea</button
       >
       <button
+        aria-pressed={github}
         class:active={github}
         on:click={() =>
           select(
@@ -204,9 +211,13 @@
           type="button"
           disabled={!github && (!login.trim() || !server.trim())}
           on:click={() => browse(1, true)}
-          >{github ? "Sign in again" : "Use new token"}</button
+          ><Lock size={16} />{github
+            ? "Sign in again"
+            : "Use new token"}</button
         >
-        <button class="primary" type="submit">Connect and browse</button>
+        <button class="primary" type="submit"
+          ><Server size={16} />Connect and browse</button
+        >
       </div>
     </form>
     <small>Forgetting a shortcut leaves Windows credentials in place.</small>
@@ -231,7 +242,7 @@
   .providers {
     gap: 8px;
     margin: 18px 0;
-    background: #141519;
+    background: var(--tint);
     padding: 5px;
     border-radius: 12px;
   }

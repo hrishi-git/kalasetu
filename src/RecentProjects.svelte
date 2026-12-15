@@ -47,15 +47,16 @@
   .project-card {
     display: flex;
     align-items: center;
-    border-radius: 12px;
-    background: #212228;
-    border: 1px solid #35363e;
+    border-radius: 19px;
+    box-shadow: 0 3px 8px #2015380a;
+    background: var(--tint);
+    border: 1px solid var(--rim);
     padding-right: 8px;
   }
   .project-card:has(.open-recent:enabled:hover),
   .project-card:focus-within {
-    background: #28292e;
-    border-color: #ab9046;
+    background: var(--raised);
+    border-color: var(--gold);
   }
   .open-recent {
     text-align: left;
@@ -74,8 +75,8 @@
     height: 36px;
     border-radius: 9px;
     flex: none;
-    background: #393429;
-    color: #f8ce50;
+    background: var(--focus);
+    color: var(--gold);
   }
   .location {
     min-width: 0;
@@ -101,8 +102,8 @@
     color: var(--muted);
   }
   .forget:hover {
-    background: #383941;
-    color: white;
+    background: var(--hover);
+    color: var(--ink);
   }
   .current .open-recent {
     cursor: default;
