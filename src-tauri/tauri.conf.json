@@ -1,6 +1,6 @@
 {
   "productName": "KalaSetu",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "identifier": "com.tplusplus.kalasetu",
   "build": {
     "beforeDevCommand": "npm run dev",

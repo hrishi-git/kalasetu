@@ -7,7 +7,7 @@
 
 KalaSetu brings together *kala* (art) and *setu* (bridge). We're building a desktop client that lets artists and developers work in the same Git project, each using tools they know.
 
-**v0.9.0 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+**v0.9.1 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
 
 ## Get started
 
@@ -24,7 +24,7 @@ Choose **Pearl** for light glass, **Midnight** for navy and teal or **TPlusPlus*
 
 Choose **Workspaces → New workspace** and name it after a company, team or client. In **Workspace settings** choose Git and a hosting service. GitHub uses its default address. For Gitea or another Git server, enter a hostname or HTTPS origin. Choose **Save workspace settings** and then **Join a project**. With other Git servers, complete the suggested link or paste a trusted clone address. Add local projects from the recent list or another folder. Return to **Home → Workspaces** to switch teams. Editing a server keeps your project and account shortcuts. Accounts on other servers stay inactive until you switch back.
 
-Workspaces are local shortcuts. One project is open at a time. Switching keeps other accounts available. Removing a shortcut leaves the files and Windows credentials in place. The version-control selector currently offers Git. GitHub and Gitea are separate hosting options. Other Git servers can be used by clone address.
+Workspaces are local shortcuts. One project is open at a time. Switching keeps other accounts available. Unlinking a team account removes its saved workspace login. Project files and separate Git transfer credentials remain in place. The version-control selector currently offers Git. GitHub and Gitea are separate hosting options. Other Git servers can be used by clone address.
 
 New HTTPS clones from a connected account use that account’s username for its host in the new checkout. Existing checkouts retain their Git settings. Git Credential Manager handles authentication. Workspace membership does not change commit authorship, access rights or SSH key selection.
 
@@ -128,7 +128,11 @@ Install the Windows MSI or run `kalasetu.exe`. You'll need Git for Windows on yo
 
 Choose **Open project** (Ctrl+O) or drop a trusted project folder onto the window. A subfolder works too. The app refreshes when you return to it or press F5.
 
-To find a project online, choose **Workspaces → Join a project**. For GitHub, use your existing sign-in or **Sign in again** in a browser. For Gitea, enter your HTTPS server address and username. Choose **Use new token** to enter an access token in the Windows password prompt. Give it access to your profile and the repositories you need, including write access if you plan to share. Select a project and choose an empty folder. Forgetting an account shortcut leaves your Windows credentials in place.
+To find a project online, choose **Workspaces → Join a project**. For GitHub, use your existing sign-in or **Sign in again** in a browser. For Gitea, enter your existing email or username and click **Sign in**. Enter your password in the native Windows prompt. No separate KalaSetu account is required. Select a project and choose an empty folder.
+
+**Remember me in this workspace** stores the verified username and protects the secret in Windows Credential Manager under a key specific to the workspace, HTTPS server and Gitea account. KalaSetu also provides the verified credential to Git Credential Manager for HTTPS transfers when possible. Other Git clients can use those transfer credentials. Clear the checkbox to avoid saving a new sign-in. Git may prompt for transfers separately. Use the unlink button under Team accounts to forget an existing workspace sign-in.
+
+Password sign-in requires a verified Gitea email and a server that permits Basic authentication. Use **Advanced sign-in** for an authenticator code or a Gitea access token when required. Security-key accounts and two-factor Git transfers may need a token with appropriate profile and repository access. The app never stores one-time codes.
 
 ### Find and protect artwork
 

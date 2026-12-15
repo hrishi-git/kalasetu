@@ -1,5 +1,11 @@
 # KalaSetu progress
 
+## 2026-12-15 · v0.9.1 workspace sign-in
+
+- Added Gitea email and username sign-in using Windows prompts and HTTPS. The authenticated profile resolves the canonical username. Primary and verified secondary addresses are checked. Passwords and tokens stay in the native layer. Workspace preference keys include the workspace, server and verified username. Advanced sign-in offers a code prompt and token fallback.
+- Passed the frontend check and 32 default Rust tests, including a loopback Basic-authentication and OTP fixture and a disposable Windows Credential Manager round-trip. No personal credentials were used.
+- Next manual check — sign in with a disposable account on a server with password access enabled. Restart, verify the correct workspace account, then unlink it. A second workspace on the same host should retain its own login. Git transfer credentials are managed separately.
+
 ## 2026-12-15 · v0.9.0 Windows preview
 
 - Creative apps detects nested Godot, Unity, Unreal and Three.js projects and Blender, Photoshop and Affinity documents. The native picker saves installed executable choices outside projects. A confirmation shows the target before opening. Three.js supports a separate local preview server. No project script is run by KalaSetu.

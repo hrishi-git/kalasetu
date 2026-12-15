@@ -48,14 +48,39 @@ fn save_profiles(app: &AppHandle, list: &[Account]) -> Result<()> {
 }
 #[tauri::command]
 pub fn disconnect(app: AppHandle, account: Account) -> Result<Vec<Account>> {
+    accounts::forget("", &account)?;
     let mut list = profiles(app.clone());
     list.retain(|p| p != &account);
     save_profiles(&app, &list)?;
     Ok(list)
 }
 #[tauri::command]
-pub async fn browse(app: AppHandle, account: Account, page: u32, reconnect: bool) -> Result<Page> {
-    let result = worker(move || accounts::browse(account, page, reconnect)).await?;
+pub async fn browse(
+    app: AppHandle,
+    account: Account,
+    page: u32,
+    options: accounts::Options,
+) -> Result<Page> {
+    if !matches!(options.method.as_str(), "password" | "token" | "saved") {
+        return Err("Choose a sign-in method.".into());
+    }
+    if !options.workspace.is_empty() {
+        let team = spaces(&app)?
+            .into_iter()
+            .find(|w| w.name == options.workspace)
+            .ok_or("Select a workspace first.")?;
+        if !team
+            .settings
+            .is_some_and(|c| c.server == account.server && c.provider != "other")
+        {
+            return Err("Workspace server changed. Reopen Workspaces.".into());
+        }
+    }
+    let remember = options.remember || account.server == "https://github.com";
+    let result = worker(move || accounts::browse(account, page, options)).await?;
+    if !remember {
+        return Ok(result);
+    }
     let mut list = profiles(app.clone());
     list.retain(|p| {
         p != &result.account && !(p.server == result.account.server && p.login.is_empty())
@@ -361,6 +386,11 @@ pub async fn workspace_edit(
             .ok_or("Select a workspace.")?;
         target.settings = Some(settings.ok_or("Choose a server.")?.validate()?);
     } else {
+        if action == "remove" {
+            if let Some(a) = &account {
+                accounts::forget(&name, a)?;
+            }
+        }
         update_spaces(&mut all, &action, &name, root, account)?;
     }
     let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
@@ -414,7 +444,7 @@ fn update_spaces(
         } else if let Some(a) = account {
             w.accounts.retain(|p| p != &a);
             if action == "attach" {
-                w.accounts.push(a);
+                w.accounts.insert(0, a);
             }
         } else if action == "delete" && w.projects.is_empty() && w.accounts.is_empty() {
             all.retain(|w| w.name != name);

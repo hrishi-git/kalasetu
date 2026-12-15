@@ -378,7 +378,7 @@
         <button
           disabled={busy}
           aria-label={"Unlink " + a.login}
-          title="Remove account shortcut from this workspace"
+          title="Forget this workspace sign-in. Git transfer credentials stay in Windows."
           on:click={() => edit("remove", null, a)}><X size={15} /></button
         >
       </div>

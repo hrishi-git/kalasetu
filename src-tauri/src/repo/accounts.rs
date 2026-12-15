@@ -1,7 +1,10 @@
 use super::{command, Result};
 use reqwest::{blocking::Client, Url};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::sync::Mutex;
 use std::{io::Write, process::Stdio, time::Duration};
+use zeroize::Zeroizing;
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct Account {
@@ -91,20 +94,22 @@ fn credential(host: &str, login: &str, save: Option<&str>) -> Result<String> {
         .ok_or("Sign-in canceled or no credential found.".into())
 }
 fn validate_login(login: &str) -> Result<()> {
-    if login.len() > 128
+    if login.len() > 254
         || !login
             .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '@'))
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '@' | '+'))
     {
         return Err("Enter your account name.".into());
     }
     Ok(())
 }
 #[cfg(windows)]
-fn prompt_token(host: &str, login: &str) -> Result<String> {
+fn prompt_secret(host: &str, login: &str, kind: &str) -> Result<String> {
     use windows_sys::Win32::Security::Credentials::*;
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
-    let message=wide(&format!("Enter the Gitea access token for {login} on {host} in the password field. KalaSetu will save it to Git Credential Manager only after verification."));
+    let message = wide(&format!(
+        "Enter your Gitea {kind} for {login} on {host} in the password field."
+    ));
     let caption = wide("KalaSetu by TPlusPlus · Connect Gitea");
     let target = wide(host);
     let info = CREDUI_INFOW {
@@ -139,27 +144,89 @@ fn prompt_token(host: &str, login: &str) -> Result<String> {
     let token = String::from_utf16(&password[..end]).unwrap_or_default();
     password.fill(0);
     if result != 0 || token.trim().is_empty() || token.chars().any(char::is_control) {
-        return Err("Sign-in canceled or no valid token provided.".into());
+        return Err("Sign-in cancelled or no value provided.".into());
     }
     Ok(token)
 }
 #[cfg(not(windows))]
-fn prompt_token(_: &str, _: &str) -> Result<String> {
+fn prompt_secret(_: &str, _: &str, _: &str) -> Result<String> {
     Err("Use Git Credential Manager on this platform.".into())
 }
 
-pub fn browse(account: Account, page: u32, reconnect: bool) -> Result<Page> {
-    page_for(account, page, true, reconnect)
+fn key(workspace: &str, account: &Account) -> String {
+    let id = format!(
+        "{}\0{}\0{}",
+        workspace,
+        account.server,
+        account.login.to_lowercase()
+    );
+    format!("KalaSetu/Gitea/{:x}", Sha256::digest(id))
 }
-fn page_for(account: Account, page: u32, persist: bool, reconnect: bool) -> Result<Page> {
+#[cfg(windows)]
+fn vault(id: &str) -> Result<keyring::Entry> {
+    keyring::Entry::new_with_target(id, "KalaSetu", "Gitea")
+        .map_err(|_| "Windows Credential Manager is unavailable.".into())
+}
+static SESSION: Mutex<Option<(String, Zeroizing<String>)>> = Mutex::new(None);
+fn remembered(id: &str) -> Result<Option<Zeroizing<String>>> {
+    #[cfg(windows)]
+    match vault(id)?.get_password() {
+        Ok(secret) => Ok(Some(Zeroizing::new(secret))),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(_) => Err("Cannot read the saved workspace sign-in.".into()),
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = id;
+        Ok(None)
+    }
+}
+pub fn forget(workspace: &str, account: &Account) -> Result<()> {
+    if account.server == "https://github.com" {
+        return Ok(());
+    }
+    let id = key(workspace, account);
+    let mut session = SESSION.lock().unwrap();
+    if session.as_ref().is_some_and(|(k, _)| k == &id) {
+        session.take();
+    }
+    #[cfg(windows)]
+    match vault(&id)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => {}
+        Err(_) => return Err("Cannot remove the saved workspace sign-in.".into()),
+    }
+    Ok(())
+}
+#[derive(Deserialize)]
+pub struct Options {
+    pub workspace: String,
+    pub remember: bool,
+    pub method: String,
+    pub otp: bool,
+}
+#[cfg(test)]
+fn page_for(account: Account, page: u32, _persist: bool, _reconnect: bool) -> Result<Page> {
+    browse(
+        account,
+        page,
+        Options {
+            workspace: String::new(),
+            remember: false,
+            method: "manager".into(),
+            otp: false,
+        },
+    )
+}
+pub fn browse(account: Account, page: u32, options: Options) -> Result<Page> {
     let base = server(&account.server)?;
     let host = base.origin().ascii_serialization();
     let domain = host.strip_prefix("https://").ok_or("Invalid address")?;
     let github = domain == "github.com";
     if !github && account.login.is_empty() {
-        return Err("Enter your Gitea username.".into());
+        return Err("Enter your Gitea email or username.".into());
     }
     validate_login(&account.login)?;
+    let reconnect = options.method == "token";
     if reconnect && github {
         let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
         let mut login = command(temp.path());
@@ -177,26 +244,118 @@ fn page_for(account: Account, page: u32, persist: bool, reconnect: bool) -> Resu
             return Err("GitHub sign-in did not finish.".into());
         }
     }
-    let token = if reconnect && !github {
-        prompt_token(domain, &account.login)?
+    let normalized = Account {
+        server: host.clone(),
+        login: account.login.clone(),
+    };
+    let id = key(&options.workspace, &normalized);
+    let secret = if github || options.method == "manager" {
+        Zeroizing::new(format!("t:{}", credential(domain, &account.login, None)?))
     } else {
-        credential(domain, &account.login, None)?
+        let saved = if page > 1 {
+            SESSION
+                .lock()
+                .unwrap()
+                .as_ref()
+                .filter(|(k, _)| k == &id)
+                .map(|(_, s)| s.clone())
+        } else {
+            None
+        };
+        let saved = if saved.is_none() && options.method == "saved" {
+            remembered(&id)?
+        } else {
+            saved
+        };
+        match saved {
+            Some(v) => v,
+            None if reconnect => Zeroizing::new(format!(
+                "t:{}",
+                prompt_secret(domain, &account.login, "access token")?
+            )),
+            None => Zeroizing::new(format!(
+                "p:{}",
+                prompt_secret(domain, &account.login, "password")?
+            )),
+        }
+    };
+    let otp = if !github && ((options.otp && secret.starts_with("p:")) || secret.starts_with("o:"))
+    {
+        let code = Zeroizing::new(prompt_secret(
+            domain,
+            &account.login,
+            "six-digit authenticator code",
+        )?);
+        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("Enter a six-digit code.".into());
+        }
+        Some(code)
+    } else {
+        None
     };
     let api = if github {
         "https://api.github.com".into()
     } else {
         format!("{host}/api/v1")
     };
+    let result = query(
+        &api,
+        &normalized,
+        page,
+        &secret,
+        otp.as_ref().map(|v| v.as_str()),
+        options.method == "manager",
+    )?;
+    if !github {
+        let verified = key(&options.workspace, &result.account);
+        if page == 1 && options.remember {
+            let stored = if otp.is_some() {
+                Zeroizing::new(format!("o:{}", &secret[2..]))
+            } else {
+                secret.clone()
+            };
+            #[cfg(windows)]
+            vault(&verified)?
+                .set_password(&stored)
+                .map_err(|_| "Signed in, but Windows could not remember this account.")?;
+            if otp.is_none() {
+                credential(domain, &result.account.login, Some(&secret[2..]))?;
+            }
+        }
+        *SESSION.lock().unwrap() = Some((verified, secret));
+    }
+    Ok(result)
+}
+fn query(
+    api: &str,
+    account: &Account,
+    page: u32,
+    secret: &str,
+    otp: Option<&str>,
+    legacy: bool,
+) -> Result<Page> {
+    let base = server(&account.server)?;
+    let host = base.origin().ascii_serialization();
+    let github = host == "https://github.com";
+    let token = secret
+        .get(2..)
+        .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
+        .ok_or("Sign in again.")?;
     let client = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(25))
-        .user_agent("KalaSetu/0.4")
+        .user_agent(concat!("KalaSetu/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|_| "HTTPS is unavailable.")?;
     let get = |path: &str, basic: bool| -> Result<reqwest::blocking::Response> {
         let request = client.get(format!("{api}/{path}"));
         let request = if basic {
-            request.basic_auth(&account.login, Some(&token))
+            let req = request.basic_auth(&account.login, Some(token));
+            if let Some(code) = otp {
+                req.header("X-Gitea-OTP", code)
+            } else {
+                req
+            }
         } else {
             request.header(
                 "Authorization",
@@ -217,10 +376,18 @@ fn page_for(account: Account, page: u32, persist: bool, reconnect: bool) -> Resu
     #[derive(Deserialize)]
     struct User {
         login: String,
+        #[serde(default)]
+        email: String,
     }
-    let first = get("user", false)?;
-    let basic = !github && !reconnect && first.status() == reqwest::StatusCode::UNAUTHORIZED;
-    let response = if basic { get("user", true)? } else { first };
+    let mut basic = !github && (secret.starts_with("p:") || secret.starts_with("o:"));
+    let mut response = get("user", basic)?;
+    if !github && legacy && response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        basic = true;
+        response = get("user", true)?;
+    }
+    if !github && response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err("Sign-in failed. Check your email and password. If your server requires a security code or access token, use Advanced sign-in.".into());
+    }
     if !response.status().is_success() {
         return Err(format!(
             "Server returned {}. Check your sign-in and profile access in Git Credential Manager.",
@@ -231,7 +398,27 @@ fn page_for(account: Account, page: u32, persist: bool, reconnect: bool) -> Resu
         .json()
         .map_err(|_| "Could not verify this account.")?;
     validate_login(&user.login)?;
-    if !account.login.is_empty() && !user.login.eq_ignore_ascii_case(&account.login) {
+    if user.login.is_empty() {
+        return Err("Missing account name.".into());
+    }
+    if !github && account.login.contains('@') && !user.login.eq_ignore_ascii_case(&account.login) {
+        if !user.email.eq_ignore_ascii_case(&account.login) {
+            #[derive(Deserialize)]
+            struct Address {
+                email: String,
+                verified: bool,
+            }
+            let verified = get("user/emails", basic)?
+                .json::<Vec<Address>>()
+                .unwrap_or_default();
+            if !verified
+                .iter()
+                .any(|v| v.verified && v.email.eq_ignore_ascii_case(&account.login))
+            {
+                return Err("Gitea could not verify this email for the signed-in account. Use your primary email or username.".into());
+            }
+        }
+    } else if !account.login.is_empty() && !user.login.eq_ignore_ascii_case(&account.login) {
         return Err("The signed-in account does not match the selected name.".into());
     }
     let size = 30;
@@ -260,9 +447,7 @@ fn page_for(account: Account, page: u32, persist: bool, reconnect: bool) -> Resu
                 && u.fragment().is_none()
         })
     });
-    if !github && page == 1 && persist {
-        credential(domain, &user.login, Some(&token))?;
-    }
+
     Ok(Page {
         account: Account {
             server: host,
@@ -305,12 +490,13 @@ mod tests {
     #[test]
     #[ignore = "Uses an existing GitHub sign-in to read one page without logging repository names"]
     fn authenticated_listing() {
-        let result = browse(
+        let result = page_for(
             Account {
                 server: "https://github.com".into(),
                 login: std::env::var("KALASETU_TEST_LOGIN").unwrap(),
             },
             1,
+            false,
             false,
         )
         .unwrap();
@@ -350,4 +536,66 @@ fn clone_identity_is_scoped_to_the_selected_host() {
     );
     assert!(clone_identity(&a, "https://other.example/art/film.git").is_err());
     assert!(clone_identity(&a, "https://studio.example:3443/art/film.git").is_err());
+}
+#[cfg(test)]
+mod sign_in_tests {
+    use super::*;
+    #[test]
+    fn email_resolves_to_username_with_password_and_optional_code() {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/api/v1", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            for body in [
+                r#"{"login":"artist","email":"Artist+paint@studio.example"}"#,
+                r#"[{"full_name":"team/art","clone_url":"https://studio.example/team/art.git"},{"full_name":"other","clone_url":"https://wrong.example/repo"}]"#,
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let headers = BufReader::new(&stream)
+                    .lines()
+                    .map_while(|l| l.ok())
+                    .take_while(|l| !l.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    .to_lowercase();
+                assert!(headers.contains("authorization: basic "));
+                assert!(headers.contains("x-gitea-otp: 123456"));
+                writeln!(stream,"HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}",body.len(),body).unwrap();
+            }
+        });
+        let account = Account {
+            server: "https://studio.example".into(),
+            login: "artist+paint@studio.example".into(),
+        };
+        validate_login(&account.login).unwrap();
+        let result = query(&url, &account, 1, "p:dummy", Some("123456"), false).unwrap();
+        handle.join().unwrap();
+        assert_eq!(result.account.login, "artist");
+        assert_eq!(result.repos.len(), 1);
+        assert_ne!(key("One", &result.account), key("Two", &result.account));
+        assert_ne!(key("One", &result.account), key("One", &account));
+    }
+    #[cfg(windows)]
+    #[test]
+    fn windows_workspace_vault_isolated() {
+        let k = format!(
+            "test-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now()
+        );
+        let a = Account {
+            server: "https://test.invalid".into(),
+            login: "test-artist".into(),
+        };
+        let first = key(&k, &a);
+        vault(&first)
+            .unwrap()
+            .set_password("p:fixture-only")
+            .unwrap();
+        let read = remembered(&first);
+        let other = remembered(&key(&(k.clone() + "2"), &a));
+        forget(&k, &a).unwrap();
+        assert_eq!(read.unwrap().unwrap().as_str(), "p:fixture-only");
+        assert!(other.unwrap().is_none() && remembered(&first).unwrap().is_none());
+    }
 }
