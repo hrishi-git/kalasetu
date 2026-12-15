@@ -38,3 +38,14 @@ jobs:
         run: docker compose logs studio
       - name: Run the API and security tests in Linux
         run: docker build --target build -t studio-tests . && docker run --rm studio-tests cargo test --locked
+      - name: Export the tested Linux image for low-memory hosts
+        run: |
+          docker image save "$(docker compose config --images)" -o studio-linux-amd64.tar
+          sha256sum studio-linux-amd64.tar > studio-linux-amd64.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-linux-amd64
+          retention-days: 7
+          path: |
+            studio/studio-linux-amd64.tar
+            studio/studio-linux-amd64.sha256
