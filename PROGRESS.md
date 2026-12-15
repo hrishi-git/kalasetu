@@ -1,5 +1,13 @@
 # KalaSetu progress
 
+## 2026-12-15 · v0.9.0 Windows preview
+
+- Creative apps detects nested Godot, Unity, Unreal and Three.js projects and Blender, Photoshop and Affinity documents. The native picker saves installed executable choices outside projects. A confirmation shows the target before opening. Three.js supports a separate local preview server. No project script is run by KalaSetu.
+- Save and upload selection offer related changed .meta and .uid files. Both normal and compact file details use small, separate history and favorite icons.
+- Built the standalone executable and unsigned MSI. Frontend checks passed without warnings, five Node and 30 default Rust tests passed, and the public clone and loopback reservation tests passed. Inspected the Windows review form, application picker, pin state and both density settings in a disposable checkout.
+- Detection and argument tests used fixture files for all seven tools. External editor launches, Store aliases, authenticated servers and opening a live Three.js development server remain unverified. These integrations are launchers, not extensions embedded in the editors.
+- Next manual check — open a trusted disposable project containing a nested project.godot, a Three.js package and an Affinity document. Select installed editors and confirm each intended path. Check that declining a launch leaves the project unchanged. Start a trusted local preview separately, choose its port and verify the browser address.
+
 ## 2026-12-15 · v0.8.0 asset library
 
 - The preceding 0.7.5 patch placed history and pin controls beside the filename. Both densities keep distinct keyboard-focusable targets and root files show their name once. The Windows executable and MSI built after four Node and 28 Rust tests.

@@ -57,6 +57,9 @@ export async function toggleLog() {
 }
 // Keep arguments, return values, URLs and raw errors out of both outputs.
 const labels: Record<string, string> = {
+  editor_targets: "Find creative projects",
+  choose_editor: "Configure creative app",
+  launch_editor: "Open creative app",
   library: "Asset library",
   open_drop: "Open dropped project",
   choose: "Open folder",

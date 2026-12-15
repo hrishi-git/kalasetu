@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  companions,
   isPinned,
   folderSort,
   canRevert,
@@ -45,4 +46,17 @@ test("favorite folders include descendants but never prefix siblings", () => {
   assert.ok(isPinned("notes", pins));
   assert.ok(!isPinned("Artwork/model.blend", pins));
   assert.ok(!isPinned("notes.txt", pins));
+});
+test("include only changed companions of selected assets", () => {
+  const items = [
+    "a.png.meta",
+    "b.gd.uid",
+    "other.png.meta",
+    "something.uid",
+  ].map((path) => ({ path, status: "Modified" }));
+  assert.deepEqual(
+    companions(items, new Set(["a.png", "b.gd", "other.png.meta"])),
+    ["a.png.meta", "b.gd.uid"],
+  );
+  assert.deepEqual(companions(items, new Set(["a.png", "a.png.meta"])), []);
 });

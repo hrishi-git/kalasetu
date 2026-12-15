@@ -73,3 +73,12 @@ export function isPinned(path: string, pins: Set<string>) {
   }
   return false;
 }
+export function companions(changes: Entry[], selected: Set<string>) {
+  const missing = new Set<string>();
+  for (const { path } of changes) {
+    if (!/\.(meta|uid)$/i.test(path)) continue;
+    const base = path.slice(0, path.lastIndexOf("."));
+    if (selected.has(base) && !selected.has(path)) missing.add(path);
+  }
+  return [...missing];
+}

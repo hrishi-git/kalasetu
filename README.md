@@ -7,7 +7,7 @@
 
 KalaSetu brings together *kala* (art) and *setu* (bridge). We're building a desktop client that lets artists and developers work in the same Git project, each using tools they know.
 
-**v0.7.4 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+**v0.9.0 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
 
 ## Get started
 
@@ -31,6 +31,31 @@ New HTTPS clones from a connected account use that account’s username for its 
 ## Recent projects
 
 The welcome screen shows the last five projects you opened on this computer, newest first. Each shortcut shows its project name and folder. Search by project name or folder and hover for the full path. In a project, choose **Home** or press Ctrl+O to return to the welcome screen. Removing a shortcut leaves the project on disk.
+
+## Asset library and review
+
+Choose **Asset library** or right-click a file and select **Tags & review**. Use commas to enter tags and collection names. Search paths, tags and collections, or filter by collection, tag and review status. Open the same file again to change its metadata or post another comment. The newest entry for that path supplies its tags and collections.
+
+- **Save privately** stores the entry under the checkout’s Git metadata. Other clones cannot see it. Anyone with access to the checkout can read it.
+- **Add to project** creates a JSON record under `.kalasetu/reviews`. Check the tags, collections, decision, current comment and displayed Git name before adding it. Earlier private comments stay local. Save and upload the new record in Changes. Teammates can pull it and reopen the library. Check ignore rules if the record does not appear.
+- Review decisions apply to the contents of a clean, saved file. Modified or staged files can receive private notes. An old approval will no longer appear as current when the asset changes. Tags and discussions follow the file path. Renaming a file starts a new discussion.
+- These are team notes, not authenticated approvals or merge restrictions. The library reads up to 2,000 records across private and project folders. Shared notes are visible in the working tree, including before upload.
+
+## Creative apps
+
+Choose **Creative apps** in the project sidebar, in Settings, or by right-clicking an asset. Select **Choose app** and pick an installed Windows executable for that tool. Choices stay on this computer. Review the editor and project path in the native confirmation. Only open trusted projects. Editors can run plugins and scripts or modify files. KalaSetu does not install engines, run builds or start development servers.
+
+| Application | Supported workflow |
+| --- | --- |
+| Godot | Detect project.godot, including nested projects. Launch the selected Godot editor with the project folder. |
+| Affinity | Open .af, .afphoto, .afdesign, .afpub and compatible images with the chosen Affinity application. Change the executable to switch between older standalone apps. |
+| Three.js | Detect a three dependency in package.json. Open the package folder in VS Code, Cursor, VSCodium, WebStorm or Zed. Open a separately running HTTP preview on 127.0.0.1 using the chosen port. |
+| Unity | Detect ProjectSettings/ProjectVersion.txt and launch the project in the selected Unity editor. |
+| Unreal | Open a .uproject in UnrealEditor or UE4Editor. |
+| Blender | Open .blend files with automatic script execution disabled. |
+| Photoshop | Open PSD, PSB or supported image files in Photoshop. |
+
+The file picker expects a desktop executable. Store aliases and custom executable names may be unsupported. Application launching does not provide native previews for proprietary scene and document formats. During save or upload selection, use **Include metadata** to add changed Godot .uid or Unity .meta companions of selected files. Review the final selection before saving.
 
 ## File history and comparison
 
@@ -144,7 +169,7 @@ The executable is in `src-tauri/target/release/kalasetu.exe` and the unsigned in
 
 ## Where we're headed
 
-Shared reviews, more preview formats and further testing with studio teams are planned.
+Live review notifications, more preview formats and further testing with studio teams are planned.
 
 Read the [development plan](PLAN.md) for the proposed architecture, milestones and pilot tests.
 

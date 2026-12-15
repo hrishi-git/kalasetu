@@ -27,6 +27,9 @@
   } from "@lucide/svelte";
   import Preview from "./Preview.svelte";
   import Accounts from "./Accounts.svelte";
+  import Editors from "./Editors.svelte";
+  import { Blocks } from "@lucide/svelte";
+  let editors: Editors;
   import Library from "./Library.svelte";
   import { Library as LibraryIcon } from "@lucide/svelte";
   let library: Library;
@@ -71,6 +74,7 @@
   import {
     bytes,
     basename,
+    companions,
     isPinned,
     extension,
     timestamp,
@@ -559,6 +563,11 @@
     report("Change favorite");
   }
   $: changes = project?.files.filter((f) => f.status !== "Unchanged") ?? [];
+  $: linked = companions(changes, pickedSet);
+  function includeLinked() {
+    picked = [...picked, ...linked];
+    report("Include related metadata");
+  }
   $: query = filter.toLowerCase().trim();
   $: entries = (tab === "Changes" ? changes : (project?.files ?? [])).filter(
     (f) =>
@@ -578,7 +587,9 @@
 </script>
 
 <svelte:window on:keydown={shortcut} on:focus={() => scan(false)} />
+<Editors bind:this={editors} root={project?.root ?? ""} />
 <Preferences
+  editors={() => editors.open()}
   bind:this={prefs}
   bind:expert
   project={!!project}
@@ -704,6 +715,10 @@
         <button class="secondary" on:click={toggleAll}
           >{allPicked ? "Clear all" : "Select all"}</button
         >
+        {#if linked.length}<button
+            title="Add changed Unity .meta and Godot .uid files"
+            on:click={includeLinked}>Include metadata ({linked.length})</button
+          >{/if}
         <b>{picked.length} of {changes.length} selected</b>
       </div>
       <div class="review upload-files">
@@ -736,6 +751,12 @@
         bind:value={url}
       />
     {:else if action === "save"}
+      {#if linked.length}<button
+          class="secondary"
+          title="Add changed Unity .meta and Godot .uid files"
+          on:click={includeLinked}
+          >Include related metadata ({linked.length})</button
+        >{/if}
       <p>
         {picked.length} selected · {expert
           ? "Commit locally first. Push when ready."
@@ -930,6 +951,12 @@
         on:click={() => library.open()}
         ><LibraryIcon size={18} />Asset library</button
       >
+      <button
+        class="tab"
+        disabled={busy || !!assetBusy}
+        on:click={() => editors.open()}
+        ><Blocks size={18} />Creative apps</button
+      >
       <div class="spacer"></div>
       <button
         class="tab"
@@ -1096,6 +1123,7 @@
                   {pins}
                   {pin}
                   {owners}
+                  launch={(file) => editors.open(file)}
                   organize={(file) => library.open(file)}
                   history={(file) => timeline.open(file)}
                   undo={revert}

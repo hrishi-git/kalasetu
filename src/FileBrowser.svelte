@@ -1,6 +1,7 @@
 <script lang="ts">
   import { report } from "./activity";
   import {
+    Blocks,
     Library,
     Star,
     Lock,
@@ -36,6 +37,7 @@
   export let disabled = false;
   export let selected = new Set<string>();
   export let toggle: ((p: string) => void) | undefined = undefined;
+  export let launch: ((path: string) => void) | undefined = undefined;
   export let organize: ((path: string) => void) | undefined = undefined;
   export let history: ((file: string) => void) | undefined = undefined;
   export let undo: ((rows: Entry[]) => void) | undefined = undefined;
@@ -67,7 +69,7 @@
     choice = f.path;
     subject = f;
     x = Math.max(8, Math.min(e.clientX, window.innerWidth - 285));
-    y = Math.max(8, Math.min(e.clientY, window.innerHeight - 435));
+    y = Math.max(8, Math.min(e.clientY, window.innerHeight - 480));
     menu.showModal();
   }
   function apply(rows: Entry[]) {
@@ -251,6 +253,12 @@
               : "Pin folder"}</button
           >{/if}
       {/if}
+      {#if launch && subject.status !== "Deleted"}<button
+          on:click={() => {
+            menu.close();
+            if (subject) launch?.(subject.path);
+          }}><Blocks size={15} />Creative apps</button
+        >{/if}
       {#if organize && subject.status !== "Deleted" && !subject.path.startsWith(".kalasetu/")}<button
           on:click={() => {
             menu.close();

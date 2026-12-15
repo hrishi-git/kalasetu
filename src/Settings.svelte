@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    Blocks,
     Settings,
     ScrollText,
     HardDrive,
@@ -16,6 +17,7 @@
     toggleLog,
     report,
   } from "./activity";
+  export let editors: () => void;
   export let expert: boolean;
   export let project: boolean;
   export let large: () => void;
@@ -137,6 +139,14 @@
       /></button
     >
   </div>
+  <h3>Applications</h3>
+  <button
+    class="secondary"
+    on:click={() => {
+      dialog.close();
+      editors();
+    }}><Blocks size={16} />Creative apps</button
+  >
   {#if project}
     <h3>Current project</h3>
     <button
