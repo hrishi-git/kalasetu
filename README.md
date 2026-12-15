@@ -7,7 +7,13 @@
 
 KalaSetu brings together *kala* (art) and *setu* (bridge). We're building a desktop client that lets artists and developers work in the same Git project, each using tools they know.
 
-**v0.9.1 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+**v0.10.0 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+
+[Download KalaSetu for Windows x64](https://github.com/hrishi-git/kalasetu/releases/download/v0.10.0/KalaSetu_0.10.0_x64_en-US.msi) · [Release notes and SHA-256 checksum](https://github.com/hrishi-git/kalasetu/releases/tag/v0.10.0)
+
+This preview MSI has no Windows publisher signature. Windows may show an unknown publisher warning. Download it directly from this repository and compare its SHA-256 with the release checksum. If you already use an earlier preview, install 0.10.0 manually once.
+
+Starting with 0.10.0, KalaSetu checks GitHub for app updates on startup. You can disable this or check manually in **Settings**. You decide when to install. KalaSetu checks the release address and verifies the download and version against the built-in public key before launching the installer.
 
 ## Get started
 
@@ -172,6 +178,8 @@ npm.cmd run tauri build -- --bundles msi
 The executable is in `src-tauri/target/release/kalasetu.exe` and the unsigned installer is in `src-tauri/target/release/bundle/msi/`. Packaging requires WiX tools, which Tauri can download. For live development use `npm.cmd run tauri dev`. See [progress and limitations](PROGRESS.md) for optional integration tests.
 
 ## Where we're headed
+
+Release maintainers can run `./scripts/Sign-Release.ps1` in PowerShell 7 after an MSI build on the signing machine. It uses the Windows user’s DPAPI-protected key outside the checkout, creates a detached signature, manifest and checksum, then tests the package and a modified copy. Publish all four files together on the matching GitHub release. Keep a protected recovery copy of the signing key separate from the repository.
 
 Live review notifications, more preview formats and further testing with studio teams are planned.
 

@@ -1,5 +1,12 @@
 # KalaSetu progress
 
+## 2026-12-15 · v0.10.0 Windows preview
+
+- Added automatic startup checks and manual app updates in Settings. The Windows x64 updater restricts the release URL, requires a signed version and verifies the MSI before installation. The initial MSI has no Windows publisher signature.
+- Large projects use up to four metadata workers. Background refreshes still scan Git and disk but skip sending an unchanged snapshot to the UI.
+- Passed npm ci, Svelte checks, 6 Node tests including 100,000 simulated frames, 34 default Rust tests including a temporary 2,050-file project, two optional integration tests and both Windows builds. The release verification test accepted the signed MSI, checked its version and rejected a one-byte mutation.
+- Next manual check — install on a clean Windows x64 VM with Git for Windows and WebView2. Check for app updates in Settings, then test a full upgrade when the next signed release exists. Studio-scale network storage performance and live authenticated Gitea transfers remain unverified.
+
 ## 2026-12-15 · v0.9.1 workspace sign-in
 
 - Added Gitea email and username sign-in using Windows prompts and HTTPS. The authenticated profile resolves the canonical username. Primary and verified secondary addresses are checked. Passwords and tokens stay in the native layer. Workspace preference keys include the workspace, server and verified username. Advanced sign-in offers a code prompt and token fallback.

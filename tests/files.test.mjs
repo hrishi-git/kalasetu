@@ -1,5 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+
+test("group and sort 100,000 frames across 100 folders", () => {
+  const frames = Array.from({ length: 100000 }, (_, i) => ({
+    path: `shot${i % 100}/frame${99999 - i}.png`,
+    status: "New",
+  }));
+  const sorted = folderSort(frames, "*", "name", false);
+  assert.equal(sorted.length, 100000);
+  assert.equal(sorted[0].path, "shot0/frame99.png");
+  assert.equal(sorted.at(-1).path, "shot99/frame99900.png");
+});
 import {
   companions,
   isPinned,

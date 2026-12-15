@@ -18,6 +18,7 @@
   export let busy: boolean;
   export let expert: boolean;
   export let open: (path?: string) => void;
+  export let update = "";
   export let settings: () => void;
   export let workspaces: () => void;
   export let join: () => void;
@@ -33,7 +34,9 @@
     <div class="mast">
       <div class="wordmark"><img src={logo} alt="" />KalaSetu</div>
       <button class="secondary" on:click={settings} disabled={busy}
-        ><Settings size={17} />Settings</button
+        ><Settings size={17} />{update
+          ? "Update to " + update
+          : "Settings"}</button
       >
     </div>
     <div class="columns">
@@ -104,7 +107,7 @@
       <img src={brand} alt="TPlusPlus Interactive" class="brand" /><span
         ><FolderInput size={16} />Drop a project folder here or press
         <kbd>Ctrl + O</kbd></span
-      ><small>v0.9.1</small>
+      ><small>v0.10.0</small>
     </footer>
   </div>
 </main>

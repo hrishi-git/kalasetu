@@ -10,7 +10,7 @@ use std::{
 
 pub type Result<T> = std::result::Result<T, String>;
 
-#[derive(Serialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Debug, Clone, PartialEq, Hash)]
 pub struct File {
     pub path: String,
     pub status: String,
@@ -21,7 +21,7 @@ pub struct File {
     size: Option<u64>,
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, Hash)]
 pub struct Revision {
     pub id: String,
     pub author: String,
@@ -31,6 +31,7 @@ pub struct Revision {
 
 #[derive(Serialize, Debug)]
 pub struct Snapshot {
+    pub fingerprint: String,
     pub root: String,
     pub name: String,
     pub branch: String,
@@ -275,22 +276,39 @@ pub fn scan(folder: &Path) -> Result<Snapshot> {
         }
     }
     let mut files = files(&tracked, &status)?;
-    for file in &mut files {
-        if file.status == "Deleted" {
-            continue;
-        }
-        if let Ok(meta) = root.join(&file.path).symlink_metadata() {
-            if meta.is_file() {
-                file.size = Some(meta.len());
-                file.modified = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|t| t.as_micros() as u64);
+    let fill = |chunk: &mut [File]| {
+        for file in chunk {
+            if file.status == "Deleted" {
+                continue;
+            }
+            if let Ok(meta) = root.join(&file.path).symlink_metadata() {
+                if meta.is_file() {
+                    file.size = Some(meta.len());
+                    file.modified = meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|t| t.as_micros() as u64);
+                }
             }
         }
+    };
+    if files.len() < 2048 {
+        fill(&mut files);
+    } else {
+        std::thread::scope(|scope| {
+            let width = files.len().div_ceil(4);
+            for chunk in files.chunks_mut(width) {
+                scope.spawn(move || fill(chunk));
+            }
+        });
     }
+    // Only a hint for background display refreshes. Writes always recheck Git.
+    use std::hash::{Hash, Hasher};
+    let mut digest = std::collections::hash_map::DefaultHasher::new();
+    (&root, &branch, &files, &history).hash(&mut digest);
     Ok(Snapshot {
+        fingerprint: format!("{:016x}", digest.finish()),
         root: root.to_string_lossy().into(),
         name: root
             .file_name()
@@ -407,6 +425,22 @@ mod tests {
         assert_eq!(rows[2].from.as_deref(), Some("old"));
         assert!(rows[2].staged);
         assert_eq!(rows[3].status, "New");
+    }
+
+    #[test]
+    fn refresh_large_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        git(root, &["init", "-b", "main"]).unwrap();
+        for i in 0..2050 {
+            fs::write(root.join(format!("frame{i}.txt")), "abc").unwrap();
+        }
+        let first = scan(root).unwrap();
+        assert_eq!(first.files.len(), 2050);
+        assert!(first.files.iter().all(|f| f.size == Some(3)));
+        assert_eq!(first.fingerprint, scan(root).unwrap().fingerprint);
+        fs::write(root.join("frame1024.txt"), "edited").unwrap();
+        assert_ne!(first.fingerprint, scan(root).unwrap().fingerprint);
     }
 
     #[test]

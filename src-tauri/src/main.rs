@@ -4,6 +4,7 @@ mod history;
 mod repo;
 mod studio_ui;
 mod timeline;
+mod updates;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use repo::{
     workflow::{self, Request, Review},
@@ -246,10 +247,14 @@ async fn reopen(
 }
 
 #[tauri::command]
-async fn refresh(project: State<'_, Project>) -> Result<Snapshot> {
+async fn refresh(project: State<'_, Project>, known: Option<String>) -> Result<Option<Snapshot>> {
     let _lock = project.2.lock().await;
     let root = project.current()?;
-    worker(move || repo::scan(&root)).await
+    worker(move || {
+        let snapshot = repo::scan(&root)?;
+        Ok((known.as_deref() != Some(snapshot.fingerprint.as_str())).then_some(snapshot))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -271,6 +276,7 @@ async fn preview(project: State<'_, Project>, path: String, small: bool) -> Resu
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Project::default())
         .manage(activity::Recorder::default())
         .on_webview_event(|webview, event| {
@@ -292,6 +298,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            updates::check_updates,
+            updates::install_update,
             editors::editor_targets,
             editors::choose_editor,
             editors::launch_editor,

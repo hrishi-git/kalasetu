@@ -1,6 +1,6 @@
 [package]
 name = "kalasetu"
-version = "0.9.1"
+version = "0.10.0"
 edition = "2021"
 
 [features]
@@ -23,6 +23,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 tempfile = "3"
 open = "5"
 tauri-plugin-notification = "2"
+tauri-plugin-updater = "2"
 resvg = { version = "0.45", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
@@ -31,3 +32,6 @@ windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win
 
 [profile.dev]
 debug = 0
+
+[dev-dependencies]
+minisign-verify = "0.3.2"

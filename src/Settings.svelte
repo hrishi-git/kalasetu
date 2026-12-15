@@ -7,6 +7,9 @@
     Users,
     ChevronRight,
   } from "@lucide/svelte";
+  import { onMount } from "svelte";
+  import { invoke } from "./activity";
+  import { Download, RefreshCw } from "@lucide/svelte";
   import DialogHeading from "./DialogHeading.svelte";
   import ThemePicker from "./ThemePicker.svelte";
   import {
@@ -17,6 +20,38 @@
     toggleLog,
     report,
   } from "./activity";
+  export let available = "";
+  let automatic = localStorage.getItem("kalasetu.updateCheck") !== "false",
+    checking = false,
+    installing = false,
+    status = "";
+  async function check(silent = false) {
+    if (checking || installing) return;
+    checking = true;
+    status = "";
+    try {
+      available = (await invoke<string | null>("check_updates")) ?? "";
+      status = available ? "" : "You’re up to date.";
+    } catch (e) {
+      if (!silent) status = String(e);
+    } finally {
+      checking = false;
+    }
+  }
+  async function install() {
+    installing = true;
+    status = "";
+    try {
+      await invoke("install_update", { version: available });
+    } catch (e) {
+      status = String(e);
+    } finally {
+      installing = false;
+    }
+  }
+  onMount(() => {
+    if (automatic) void check(true);
+  });
   export let editors: () => void;
   export let expert: boolean;
   export let project: boolean;
@@ -50,10 +85,46 @@
   }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby="prefs">
-  <DialogHeading id="prefs" icon={Settings} close={() => dialog.close()}
-    >Settings</DialogHeading
+<dialog
+  bind:this={dialog}
+  aria-labelledby="prefs"
+  on:cancel={(e) => {
+    if (installing) e.preventDefault();
+  }}
+>
+  <DialogHeading
+    id="prefs"
+    disabled={installing}
+    icon={Settings}
+    close={() => dialog.close()}>Settings</DialogHeading
   >
+  <div class="group">
+    <button
+      class="expert"
+      role="switch"
+      aria-checked={automatic}
+      on:click={() => {
+        automatic = !automatic;
+        localStorage.setItem("kalasetu.updateCheck", String(automatic));
+      }}
+      ><span
+        >KalaSetu 0.10.0<small
+          >Automatically check GitHub for updates at startup</small
+        ></span
+      ><span class="switch"></span></button
+    >
+    {#if available}<button disabled={installing} on:click={install}
+        ><Download size={16} />{installing
+          ? "Downloading and verifying…"
+          : "Install " + available}</button
+      >
+    {:else}<button disabled={checking} on:click={() => check()}
+        ><RefreshCw size={16} />{checking
+          ? "Checking…"
+          : "Check for app updates"}</button
+      >{/if}
+    {#if status}<small role="status">{status}</small>{/if}
+  </div>
   <h3>Theme</h3>
   <ThemePicker />
   <div class="group">
@@ -170,7 +241,11 @@
     >
   {/if}
   <div class="actions">
-    <button class="primary" on:click={() => dialog.close()}>Done</button>
+    <button
+      class="primary"
+      disabled={installing}
+      on:click={() => dialog.close()}>Done</button
+    >
   </div>
 </dialog>
 <dialog

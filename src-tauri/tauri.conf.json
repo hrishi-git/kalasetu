@@ -1,6 +1,6 @@
 {
   "productName": "KalaSetu",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "identifier": "com.tplusplus.kalasetu",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -21,6 +21,14 @@
     ],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJGNkNDNzc3MkVFNDFCQTgKUldTb0crUXVkOGRzditlYzM3UUwvbGVvVklCeVNyaklSc0RDeDhrVTM5Y0hZSkl1aWNjL2p0ZmsK",
+      "requireSignedVersion": true,
+      "endpoints": ["https://github.com/hrishi-git/kalasetu/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
     }
   },
   "bundle": {

@@ -46,6 +46,7 @@
   import Console from "./Console.svelte";
   import { Settings, House } from "@lucide/svelte";
   let prefs: Preferences;
+  let availableUpdate = "";
   let joinedSpace = "";
   function home() {
     if (busy || assetBusy) return;
@@ -112,6 +113,7 @@
   }
   type Version = { id: string; author: string; date: string; title: string };
   type Project = {
+    fingerprint: string;
     name: string;
     root: string;
     branch: string;
@@ -457,7 +459,7 @@
     try {
       const result = await invoke<Project | null>(
         dropped ? "open_drop" : root ? "reopen" : open ? "choose" : "refresh",
-        { root },
+        { root, known: quiet ? project?.fingerprint : null },
       );
       if (
         quiet &&
@@ -468,7 +470,6 @@
       )
         return;
       if (result) {
-        if (quiet && JSON.stringify(project) === JSON.stringify(result)) return;
         if (project?.branch !== result.branch || project?.root !== result.root)
           picked = [];
         project = result;
@@ -591,6 +592,7 @@
 <Preferences
   editors={() => editors.open()}
   bind:this={prefs}
+  bind:available={availableUpdate}
   bind:expert
   project={!!project}
   large={() => start("lfs")}
@@ -849,6 +851,7 @@
     open={openRecent}
     forget={forgetRecent}
     workspaces={() => spaces.open()}
+    update={availableUpdate}
     settings={() => prefs.open()}
     join={() => {
       url = "";
@@ -961,7 +964,10 @@
       <button
         class="tab"
         disabled={busy || !!assetBusy}
-        on:click={() => prefs.open()}><Settings size={18} />Settings</button
+        on:click={() => prefs.open()}
+        ><Settings size={18} />{availableUpdate
+          ? "Update available"
+          : "Settings"}</button
       >
       <img class="brand" src={brand} alt="TPlusPlus Interactive" />
     </aside>
