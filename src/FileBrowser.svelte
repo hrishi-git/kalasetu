@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { report } from "./activity";
   import {
     Folder,
     LayoutGrid,
@@ -77,20 +78,29 @@
       title="List view"
       aria-label="List view"
       aria-pressed={!grid}
-      on:click={() => (grid = false)}><List size={16} /></button
+      on:click={() => {
+        grid = false;
+        report("List view");
+      }}><List size={16} /></button
     >
     <button
       title="Grid view"
       aria-label="Grid view"
       aria-pressed={grid}
-      on:click={() => (grid = true)}><LayoutGrid size={16} /></button
+      on:click={() => {
+        grid = true;
+        report("Grid view");
+      }}><LayoutGrid size={16} /></button
     >
   </div>
   {#if !review}<select
       aria-label="File type"
       title="Filter by file type"
       bind:value={type}
-      on:change={() => (limit = 60)}
+      on:change={() => {
+        limit = 60;
+        report("Filter by type");
+      }}
     >
       <option value="*">All types</option>
       {#each types as t}<option value={t}>{t ? "." + t : "No extension"}</option
@@ -101,6 +111,7 @@
     title="Sort inside each folder"
     bind:value={sort}
     on:change={(e) => {
+      report("Sort files");
       desc = e.currentTarget.value !== "name";
       limit = 60;
     }}
@@ -114,7 +125,10 @@
       ? "Descending · switch to ascending"
       : "Ascending · switch to descending"}
     aria-label="Reverse sort"
-    on:click={() => (desc = !desc)}
+    on:click={() => {
+      desc = !desc;
+      report("Reverse sort order");
+    }}
     >{#if desc}<ArrowDown size={16} />{:else}<ArrowUp size={16} />{/if}</button
   >
   <small>{sorted.length} {sorted.length === 1 ? "file" : "files"}</small>
@@ -143,7 +157,10 @@
         disabled={disabled ||
           (!action && !toggle && !undo) ||
           (actionLabel === "Restore copy" && f.status === "Deleted")}
-        on:click={() => activate(f)}
+        on:click={() => {
+          report("Select file");
+          activate(f);
+        }}
         on:contextmenu={(e) => context(e, f)}
       >
         {#if live}<Preview
@@ -399,5 +416,18 @@
   .menu-title button {
     width: auto;
     font-size: 12px;
+  }
+  :global(html[data-compact="true"]) .entry,
+  :global(html[data-compact="true"]) .asset {
+    padding-block: 2px;
+    gap: 5px;
+  }
+  :global(html[data-compact="true"]) .grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr));
+    gap: 4px;
+  }
+  :global(html[data-compact="true"]) .grid .asset :global(.preview.small) {
+    height: 68px;
+    width: 100%;
   }
 </style>

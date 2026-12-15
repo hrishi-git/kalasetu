@@ -2,7 +2,7 @@
   import {
     FolderOpen,
     Building2,
-    Cloud,
+    Settings,
     Link2,
     ChevronRight,
     Search,
@@ -10,7 +10,6 @@
     FolderInput,
     X,
   } from "@lucide/svelte";
-  import ThemePicker from "./ThemePicker.svelte";
   import RecentProjects from "./RecentProjects.svelte";
   import logo from "../assets/kalasetu.svg";
   import brand from "../assets/tplusplus.png";
@@ -18,7 +17,7 @@
   export let busy: boolean;
   export let expert: boolean;
   export let open: (path?: string) => void;
-  export let accounts: () => void;
+  export let settings: () => void;
   export let workspaces: () => void;
   export let join: () => void;
   export let forget: (root: string) => void;
@@ -32,7 +31,9 @@
   <div class="window">
     <div class="mast">
       <div class="wordmark"><img src={logo} alt="" />KalaSetu</div>
-      <ThemePicker />
+      <button class="secondary" on:click={settings} disabled={busy}
+        ><Settings size={17} />Settings</button
+      >
     </div>
     <div class="columns">
       <section class="start">
@@ -44,15 +45,6 @@
             on:click={() => open()}
             title="Open a local Git project (Ctrl+O)"
             ><FolderOpen />{busy ? "Opening…" : "Open project"}<ChevronRight
-              size={18}
-            /></button
-          >
-          <button
-            class="launch"
-            disabled={busy}
-            on:click={accounts}
-            title="Browse projects on GitHub or Gitea"
-            ><Cloud />Browse GitHub &amp; Gitea<ChevronRight
               size={18}
             /></button
           >
@@ -128,7 +120,7 @@
       <img src={brand} alt="TPlusPlus Interactive" class="brand" /><span
         ><FolderInput size={16} />Drop a project folder here or press
         <kbd>Ctrl + O</kbd></span
-      ><small>v0.5.1</small>
+      ><small>v0.6.0</small>
     </footer>
   </div>
 </main>

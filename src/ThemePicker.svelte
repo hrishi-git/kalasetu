@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { report } from "./activity";
   import { Check } from "@lucide/svelte";
   const choices = [
     ["pearl", "Pearl"],
@@ -8,6 +9,7 @@
   export let compact = false;
   let theme = document.documentElement.dataset.theme ?? "pearl";
   function pick(value: string) {
+    report("Change theme to " + value);
     theme = value;
     document.documentElement.dataset.theme = value;
     try {

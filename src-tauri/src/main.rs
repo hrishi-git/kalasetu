@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod activity;
 mod repo;
 mod studio_ui;
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -293,6 +294,7 @@ async fn preview(project: State<'_, Project>, path: String, small: bool) -> Resu
 fn main() {
     tauri::Builder::default()
         .manage(Project::default())
+        .manage(activity::Recorder::default())
         .on_webview_event(|webview, event| {
             if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 if let [path] = paths.as_slice() {
@@ -312,6 +314,9 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            activity::start_log,
+            activity::stop_log,
+            activity::record_event,
             studio_ui::open_drop,
             studio_ui::workspaces,
             studio_ui::workspace_edit,

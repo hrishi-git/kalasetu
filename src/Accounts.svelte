@@ -1,6 +1,6 @@
 <script lang="ts">
   import DialogHeading from "./DialogHeading.svelte";
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke } from "./activity";
   import {
     FolderDown,
     Lock,
@@ -13,7 +13,8 @@
   } from "@lucide/svelte";
   export let join: (url: string, account: Account, workspace: string) => void;
   export let linked: (workspace: string, account: Account) => Promise<void>;
-  let workspace = "";
+  let workspace = "",
+    fixed = "";
   type Account = { server: string; login: string };
   type Link = { full_name: string; clone_url: string; private: boolean };
   type Page = { account: Account; repos: Link[]; more: boolean };
@@ -38,6 +39,7 @@
   export async function open(preferred?: Account, target = "") {
     if (dialog.open) return;
     workspace = target;
+    fixed = target ? (preferred?.server ?? "") : "";
     dialog.showModal();
     list = await invoke<Account[]>("profiles");
     select(preferred ?? list[0] ?? { server: "", login: "" });
@@ -68,7 +70,12 @@
   }
   async function forget(account: Account) {
     list = await invoke("disconnect", { account });
-    select(list[0] ?? { server: "", login: "" });
+    select(
+      list.find((p) => !fixed || p.server === fixed) ?? {
+        server: fixed,
+        login: "",
+      },
+    );
   }
 </script>
 
@@ -136,15 +143,10 @@
         Connecting adds the account to <strong>{workspace}</strong>. Projects
         joined here will appear there too.
       </p>{/if}
-    <label class="vcs"
-      >Version control<select aria-label="Version control"
-        ><option value="git">Git</option></select
-      ></label
-    >
-
-    {#if list.length}
+    {#if fixed}<strong>{github ? "GitHub" : "Gitea"} · {fixed}</strong>{/if}
+    {#if list.some((p) => !fixed || p.server === fixed)}
       <div class="profiles">
-        {#each list as account}
+        {#each list.filter((p) => !fixed || p.server === fixed) as account}
           <div class="top">
             <button class="profile" on:click={() => select(account)}
               ><UserRound size={15} />{account.login || "Studio server"} · {account.server}</button
@@ -157,32 +159,33 @@
         {/each}
       </div>
     {/if}
-    <div class="providers">
-      <button
-        aria-pressed={!github}
-        class:active={!github}
-        on:click={() =>
-          select(
-            list.find((p) => p.server !== "https://github.com") ?? {
-              server: "",
-              login: "",
-            },
-          )}><Server size={17} />Gitea</button
-      >
-      <button
-        aria-pressed={github}
-        class:active={github}
-        on:click={() =>
-          select(
-            list.find((p) => p.server === "https://github.com") ?? {
-              server: "https://github.com",
-              login: "",
-            },
-          )}><Github size={17} />GitHub</button
-      >
-    </div>
+    {#if !fixed}<div class="providers">
+        <button
+          aria-pressed={!github}
+          class:active={!github}
+          on:click={() =>
+            select(
+              list.find((p) => p.server !== "https://github.com") ?? {
+                server: "",
+                login: "",
+              },
+            )}><Server size={17} />Gitea</button
+        >
+        <button
+          aria-pressed={github}
+          class:active={github}
+          on:click={() =>
+            select(
+              list.find((p) => p.server === "https://github.com") ?? {
+                server: "https://github.com",
+                login: "",
+              },
+            )}><Github size={17} />GitHub</button
+        >
+      </div>
+    {/if}
     <form on:submit|preventDefault={() => browse(1)}>
-      {#if !github}
+      {#if !github && !fixed}
         <label for="host">Server address</label>
         <input
           class="field"
@@ -226,13 +229,6 @@
 </dialog>
 
 <style>
-  .vcs {
-    margin: 0 0 12px;
-    justify-content: space-between;
-  }
-  .vcs select {
-    min-width: 150px;
-  }
   .top,
   .providers {
     display: flex;

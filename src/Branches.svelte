@@ -1,6 +1,6 @@
 <script lang="ts">
   import DialogHeading from "./DialogHeading.svelte";
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke } from "./activity";
   import {
     GitBranch,
     GitMerge,

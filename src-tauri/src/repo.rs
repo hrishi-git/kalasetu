@@ -38,6 +38,38 @@ pub struct Snapshot {
     pub history: Vec<Revision>,
 }
 
+// Feed paths as data, including names containing newlines or leading dashes.
+fn large_file_paths(root: &Path, paths: &[String]) -> Result<std::collections::BTreeSet<String>> {
+    use std::io::{Seek, Write};
+    let mut input = tempfile::tempfile().map_err(|e| e.to_string())?;
+    for p in paths {
+        input
+            .write_all(p.as_bytes())
+            .and_then(|_| input.write_all(&[0]))
+            .map_err(|e| e.to_string())?;
+    }
+    input.rewind().map_err(|e| e.to_string())?;
+    let out = command(root)
+        .args(["check-attr", "-z", "--stdin", "filter"])
+        .stdin(input)
+        .output()
+        .map_err(|e| e.to_string())?;
+    let failed = "Could not check large file rules.";
+    if !out.status.success() {
+        return Err(failed.into());
+    }
+    let rows = String::from_utf8(out.stdout).map_err(|_| failed)?;
+    let values: Vec<_> = rows.split_terminator('\0').collect();
+    if values.len() != paths.len() * 3 {
+        return Err(failed.into());
+    }
+    Ok(values
+        .chunks_exact(3)
+        .filter(|r| r[2] == "lfs")
+        .map(|r| r[0].into())
+        .collect())
+}
+
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
     run(dir, args, None)
 }

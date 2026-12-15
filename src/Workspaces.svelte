@@ -1,9 +1,11 @@
 <script lang="ts">
   import DialogHeading from "./DialogHeading.svelte";
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke, report } from "./activity";
   import { onMount } from "svelte";
   import {
     Building2,
+    Settings,
+    Server,
     FolderGit2,
     Plus,
     X,
@@ -11,7 +13,17 @@
     ArrowRight,
   } from "@lucide/svelte";
   type Account = { server: string; login: string };
-  type Space = { name: string; accounts: Account[]; projects: string[] };
+  type Config = { vcs: string; provider: string; server: string };
+  export let joinLink: (url: string, workspace: string) => void;
+  let editing = false,
+    provider = "gitea",
+    host = "";
+  type Space = {
+    settings?: Config;
+    name: string;
+    accounts: Account[];
+    projects: string[];
+  };
   export let current: string;
   export let recent: string[];
   export let active = "";
@@ -37,12 +49,26 @@
     (p) => p && !space?.projects.includes(p),
   );
   $: other = profiles.filter(
-    (a) => a.login && !space?.accounts.some((b) => same(a, b)),
+    (a) =>
+      a.login &&
+      (!space?.settings || a.server === space.settings.server) &&
+      !space?.accounts.some((b) => same(a, b)),
   );
   function choose(n: string) {
     name = n;
     localStorage.setItem("kalasetu.space", n);
     adding = !n;
+    const team = spaces.find((w) => w.name === n);
+    const server =
+      team?.settings?.server ??
+      team?.accounts[0]?.server ??
+      profiles.find((p) => !p.login)?.server ??
+      "";
+    provider =
+      team?.settings?.provider ??
+      (server === "https://github.com" ? "github" : "gitea");
+    host = provider === "github" ? "" : server;
+    editing = !!team && !team.settings;
     error = "";
   }
   async function load() {
@@ -78,6 +104,7 @@
     });
   }
   export function open() {
+    report("Open workspaces");
     dialog.showModal();
     draft = "";
     load();
@@ -94,9 +121,20 @@
       spaces = await invoke("workspace_edit", {
         action,
         name: target,
+        settings:
+          action === "configure"
+            ? {
+                vcs: "git",
+                provider,
+                server: /^https?:/i.test(host.trim())
+                  ? host.trim()
+                  : "https://" + host.trim(),
+              }
+            : null,
         root,
         account,
       });
+      if (action === "configure") choose(target);
       if (action === "create") {
         choose(target);
         draft = "";
@@ -110,7 +148,17 @@
   }
   function browse(a?: Account) {
     dialog.close();
-    connect(a, name);
+    const server = space?.settings?.server;
+    connect(
+      a ??
+        (server
+          ? (space?.accounts.find((p) => p.server === server) ?? {
+              server,
+              login: "",
+            })
+          : undefined),
+      name,
+    );
   }
 </script>
 
@@ -129,8 +177,10 @@
       {#each spaces as w}<button
           class:active={w.name === name && !adding}
           disabled={busy}
-          on:click={() => choose(w.name)}
-          ><Building2 size={16} />{w.name}</button
+          on:click={() => {
+            report("Select workspace");
+            choose(w.name);
+          }}><Building2 size={16} />{w.name}</button
         >{/each}
       <button class="secondary" disabled={busy} on:click={() => (adding = true)}
         ><Plus size={15} />New workspace</button
@@ -151,6 +201,70 @@
       >
     </form>
   {:else if space}
+    <section>
+      <div class="bar">
+        <strong><Server size={16} /> Workspace settings</strong>
+        {#if space.settings}<button
+            disabled={busy}
+            on:click={() => {
+              if (editing) choose(name);
+              else editing = true;
+            }}><Settings size={15} />{editing ? "Cancel" : "Edit"}</button
+          >{/if}
+      </div>
+      {#if editing}
+        <form class="setup" on:submit|preventDefault={() => edit("configure")}>
+          <label
+            >Version control<select aria-label="Workspace version control"
+              ><option>Git</option></select
+            ></label
+          >
+          <label
+            >Hosting service<select bind:value={provider}
+              ><option value="gitea">Gitea</option><option value="github"
+                >GitHub</option
+              ><option value="other">Other Git server</option></select
+            ></label
+          >
+          {#if provider !== "github"}<label class="wide"
+              >Server address<input
+                class="field"
+                required
+                placeholder="git.studio.example"
+                bind:value={host}
+              /></label
+            >{/if}
+          <small class="wide"
+            >Used when joining projects. Existing projects keep their original
+            server.</small
+          >
+          <button
+            class="primary wide"
+            disabled={busy || (provider !== "github" && !host.trim())}
+            >Save workspace settings</button
+          >
+        </form>
+      {:else if space.settings}
+        {@const config = space.settings}
+        <small
+          >Git · {config.provider === "github"
+            ? "GitHub"
+            : config.provider === "gitea"
+              ? "Gitea"
+              : "Custom server"} · {config.server}</small
+        >
+        <button
+          class="primary"
+          disabled={busy}
+          on:click={() => {
+            if (config.provider === "other") {
+              dialog.close();
+              joinLink(config.server + "/", name);
+            } else browse();
+          }}>Join a project <ArrowRight size={15} /></button
+        >
+      {/if}
+    </section>
     <h3>Projects</h3>
     {#each space.projects as p}
       <div class="bar item">
@@ -196,10 +310,18 @@
         openProject("", name);
       }}>Add another folder <ArrowRight size={14} /></button
     >
-    <h3>Hosting accounts</h3>
+    {#if space.accounts.length || (space.settings && space.settings.provider !== "other")}<h3
+      >
+        Team accounts
+      </h3>{/if}
     {#each space.accounts as a}
       <div class="bar item">
-        <button disabled={busy} on:click={() => browse(a)}
+        <button
+          disabled={busy ||
+            !space.settings ||
+            a.server !== space.settings.server ||
+            space.settings.provider === "other"}
+          on:click={() => browse(a)}
           ><UserRound size={16} />{a.login} · {a.server}</button
         >
         <button
@@ -210,14 +332,18 @@
         >
       </div>
     {/each}
-    {#each other as a}<button
+    {#if space.settings && space.settings.provider !== "other"}{#each other as a}<button
+          disabled={busy}
+          on:click={() => edit("attach", null, a)}
+          ><Plus size={16} />Add {a.login} · {a.server}</button
+        >{/each}
+      <button
+        class="secondary"
         disabled={busy}
-        on:click={() => edit("attach", null, a)}
-        ><Plus size={16} />Add {a.login} · {a.server}</button
-      >{/each}
-    <button class="secondary" disabled={busy} on:click={() => browse()}
-      ><Plus size={15} />Connect account</button
-    >
+        on:click={() =>
+          browse({ server: space?.settings?.server ?? "", login: "" })}
+        ><Plus size={15} />Connect account</button
+      >{/if}
     {#if !space.projects.length && !space.accounts.length}<button
         class="delete"
         disabled={busy}
@@ -228,6 +354,37 @@
 </dialog>
 
 <style>
+  section {
+    background: var(--tint);
+    padding: 14px 18px;
+    border-radius: 18px;
+    margin-top: 16px;
+    overflow-wrap: anywhere;
+  }
+  strong {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .setup {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin-top: 10px;
+  }
+  .setup label {
+    margin: 0;
+    padding: 0;
+    display: block;
+    background: none;
+    border: 0;
+  }
+  .setup select {
+    margin-top: 4px;
+  }
+  .wide {
+    grid-column: 1/-1;
+  }
+
   dialog {
     width: min(630px, 90vw);
   }

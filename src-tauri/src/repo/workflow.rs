@@ -64,23 +64,30 @@ pub(super) fn check(root: &Path, req: &Request) -> Result<Snapshot> {
     Ok(s)
 }
 
-fn add(root: &Path, paths: &[String], index: Option<&Path>) -> Result<String> {
+fn add(root: &Path, paths: &[String], index: Option<&Path>, large: bool) -> Result<String> {
     // A NUL-delimited file avoids Windows command length limits and wildcards.
     if !paths.is_empty() {
         let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
         let file = temp.path().join("paths");
         std::fs::write(&file, paths.join("\0")).map_err(|e| e.to_string())?;
-        run(
-            root,
-            &[
-                "--literal-pathspecs",
-                "add",
-                "-A",
-                "--pathspec-file-nul",
-                &format!("--pathspec-from-file={}", file.display()),
-            ],
-            index,
-        )?;
+        let path_arg = format!("--pathspec-from-file={}", file.display());
+        let mut args = Vec::new();
+        if large {
+            args.extend([
+                "-c",
+                "filter.lfs.process=git-lfs filter-process",
+                "-c",
+                "filter.lfs.required=true",
+            ]);
+        }
+        args.extend([
+            "--literal-pathspecs",
+            "add",
+            "-A",
+            "--pathspec-file-nul",
+            &path_arg,
+        ]);
+        run(root, &args, index)?;
     }
     Ok(run(root, &["write-tree"], index)?.trim().into())
 }
@@ -161,7 +168,25 @@ fn draft(root: &Path, s: &Snapshot, req: &Request) -> Result<Review> {
     if !req.head.is_empty() {
         run(root, &["read-tree", &req.head], Some(&index))?;
     }
-    let fingerprint = add(root, &paths, Some(&index))?;
+    let tracked = super::large_file_paths(root, &paths)?;
+    let mut detail = format!("{} · {}", s.branch, req.message.trim());
+    if !tracked.is_empty() {
+        git(root,&["lfs","version"]).map_err(|_|"This project needs the large file component. Install Git LFS with Git for Windows and retry.")?;
+        detail.push_str(" · Large file storage will be used automatically.");
+    }
+    let oversized = s
+        .files
+        .iter()
+        .filter(|f| {
+            f.size.unwrap_or(0) >= 50 * 1024 * 1024
+                && paths.binary_search(&f.path).is_ok()
+                && !tracked.contains(&f.path)
+        })
+        .count();
+    if oversized > 0 {
+        detail.push_str(&format!(" · {oversized} file(s) of 50 MiB or more will use regular storage. Your server may reject them. Check Settings → Large file rules before saving."));
+    }
+    let fingerprint = add(root, &paths, Some(&index), !tracked.is_empty())?;
     let changed = run(
         root,
         &["diff", "--cached", "--no-renames", "--name-only", "-z"],
@@ -180,7 +205,7 @@ fn draft(root: &Path, s: &Snapshot, req: &Request) -> Result<Review> {
         .collect();
     Ok(Review {
         title: "Save on this computer?".into(),
-        detail: format!("{} · {}", s.branch, req.message.trim()),
+        detail,
         items,
         request: req.clone(),
         paths,
@@ -242,7 +267,7 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
         }
         return Ok(Review{
             title:"Enable large files?".into(),
-            detail:"Installs Git LFS hooks locally and adds tracking rules to .gitattributes. Save that file to share the rules. Existing history stays unchanged.".into(),
+            detail:"Sets up this computer for the file types below and adds shared rules to .gitattributes. Save that file to share the rules. Existing history stays unchanged.".into(),
             items:patterns(),paths:vec![],
             fingerprint:git(root,&["ls-files","-s","--",".gitattributes"])?,
             request:req
@@ -286,7 +311,7 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
         };
         if git(root, &["merge-base", "--is-ancestor", old, new]).is_err() {
             if git(root, &["merge-base", "--is-ancestor", new, old]).is_err() {
-                return Err("You and the team both saved changes. Check sync, then choose Compare versions.".into());
+                return Err("You and the team both saved changes. Check for updates, then choose Compare versions.".into());
             }
             return Err(if share {
                 "Get the team's updates before sharing."
@@ -356,7 +381,13 @@ pub fn confirm(root: &Path, review: Review) -> Result<String> {
         "save" => {
             git(root, &["var", "GIT_AUTHOR_IDENT"])
                 .map_err(|_| "Set your Git name and email before saving.")?;
-            if add(root, &review.paths, None)? != review.fingerprint {
+            if add(
+                root,
+                &review.paths,
+                None,
+                !super::large_file_paths(root, &review.paths)?.is_empty(),
+            )? != review.fingerprint
+            {
                 return Err(
                     "The files changed during staging. Review the staged changes before retrying."
                         .into(),
@@ -388,7 +419,7 @@ pub fn confirm(root: &Path, review: Review) -> Result<String> {
                     "origin",
                     &target,
                 ],
-            ).map_err(|e|format!("Upload unverified. Your local version is saved. Check sync before retrying. {e}"))?;
+            ).map_err(|e|format!("Upload unverified. Your local version is saved. Check for updates before retrying. {e}"))?;
             if tip(root, &reference).ok().as_deref() != Some(req.head.as_str()) {
                 return Err("Upload finished but the remote version could not be verified. Check before retrying.".into());
             }

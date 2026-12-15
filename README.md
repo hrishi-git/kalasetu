@@ -7,22 +7,22 @@
 
 KalaSetu brings together *kala* (art) and *setu* (bridge). We're building a desktop client that lets artists and developers work in the same Git project, each using tools they know.
 
-**v0.5.1 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+**v0.6.0 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
 
 ## Get started
 
 | If you have… | Choose |
 | --- | --- |
 | A folder on this computer | **Open project** or press Ctrl+O |
-| An account and a project to find | **Browse GitHub & Gitea** |
+| An account and a project to find | **Workspaces → Join a project** |
 | A project address | **Join from a link** or **Clone from URL** in Expert mode |
 | Multiple teams or accounts to organize | **Workspaces** |
 
-Choose **Pearl** for light glass, **Midnight** for navy and teal or **TPlusPlus** for charcoal, yellow and red. Change themes at the top of the welcome screen or using the three swatches in the project sidebar. KalaSetu remembers the selection on this computer. Windows controls native file pickers and credential prompts.
+Choose **Pearl** for light glass, **Midnight** for navy and teal or **TPlusPlus** for charcoal, yellow and red. Open **Settings** on Home or in the project sidebar to change the theme, use Git terminology or turn on **Compact mode** for smaller thumbnails and tighter rows. KalaSetu remembers the selection on this computer. Windows controls native file pickers and credential prompts.
 
 ## Workspaces
 
-Choose **Workspaces → New workspace** and name it after a company, team or client. A workspace can hold multiple local projects and GitHub and Gitea accounts at once. Add a recent project, pick another folder, or choose **Connect account**. Open a connected account to browse and join its projects. Switch companies from the top of the sidebar.
+Choose **Workspaces → New workspace** and name it after a company, team or client. In **Workspace settings** choose Git and a hosting service. GitHub uses its default address. For Gitea or another Git server, enter a hostname or HTTPS origin. Choose **Save workspace settings** and then **Join a project**. With other Git servers, complete the suggested link or paste a trusted clone address. Add local projects from the recent list or another folder. Return to **Home → Workspaces** to switch teams. Editing a server keeps your project and account shortcuts. Accounts on other servers stay inactive until you switch back.
 
 Workspaces are local shortcuts. One project is open at a time. Switching keeps other accounts available. Removing a shortcut leaves the files and Windows credentials in place. The version-control selector currently offers Git. GitHub and Gitea are separate hosting options. Other Git servers can be used by clone address.
 
@@ -30,20 +30,26 @@ New HTTPS clones from a connected account use that account’s username for its 
 
 ## Recent projects
 
-The welcome screen shows the last five projects you opened on this computer, newest first. Each shortcut shows its project name and folder. Search by project name or folder and hover for the full path. In a project, choose **Recent projects** in the sidebar or click the project name to switch. Removing a shortcut leaves the project on disk.
+The welcome screen shows the last five projects you opened on this computer, newest first. Each shortcut shows its project name and folder. Search by project name or folder and hover for the full path. In a project, choose **Home** or press Ctrl+O to return to the welcome screen. Removing a shortcut leaves the project on disk.
+
+## Activity and logs
+
+The project console shows important events. Choose **Verbose** to include background work and previews. Drag the handle above Activity or focus it and press the arrow keys to resize. Click **Activity** to collapse it. The console keeps up to 400 events in memory for this session.
+
+**Settings → Save log** starts off. Choose an unused .log filename outside your projects to record subsequent actions with UTC timestamps. Logging includes both detail levels until you stop recording or exit. It records operation names and outcomes, without capturing typed text, file contents, URLs, paths or raw Git errors. A completed operation may still return a warning in the app.
 
 ## Workspace toolbar
 
-**Pull updates** brings in reviewed changes from your team. **Upload changes** sends saved versions to the server after review. It does not download team changes. Both stay in the top toolbar on Changes, Files and History. Use **Check sync** to refresh counts without changing local files. **2 local versions to upload** means two commits are saved on this computer and waiting to be sent. **1 team version to download** means the server has work you can pull. **Last known** identifies cached information. Unsaved changes have their own count in the sidebar.
+**Pull updates** brings in reviewed changes from your team. **Upload changes** sends saved versions to the server after review. It does not download team changes. Both stay in the top toolbar on Changes, Files and History. Use **Check for updates** to refresh counts without changing local files. **2 local versions to upload** means two commits are saved on this computer and waiting to be sent. **1 team version to download** means the server has work you can pull. **Last known** identifies cached information. Unsaved changes have their own count in the sidebar.
 
-Hover over a command to see its Git term. Turn on **Expert mode** in the sidebar to use Git labels directly. KalaSetu remembers this choice on this computer. Both modes have the same review steps.
+Hover over a command to see its Git term. Turn on **Expert mode** in Settings to use Git labels directly. KalaSetu remembers this choice on this computer. Both modes have the same review steps.
 
 | Standard | Expert |
 | --- | --- |
 | Save version | Commit |
 | Upload changes | Push |
 | Pull updates | Pull |
-| Check sync | Fetch |
+| Check for updates | Fetch |
 | Join project | Clone |
 | Undo edits or Undo deletion | Discard changes |
 | Compare versions | Merge |
@@ -81,7 +87,7 @@ Install the Windows MSI or run `kalasetu.exe`. You'll need Git for Windows on yo
 
 Choose **Open project** (Ctrl+O) or drop a trusted project folder onto the window. A subfolder works too. The app refreshes when you return to it or press F5.
 
-To find a project online, choose **Browse GitHub & Gitea**. For GitHub, use your existing sign-in or **Sign in again** in a browser. For Gitea, enter your HTTPS server address and username. Choose **Use new token** to enter an access token in the Windows password prompt. Give it access to your profile and the repositories you need, including write access if you plan to share. Select a project and choose an empty folder. Forgetting an account shortcut leaves your Windows credentials in place.
+To find a project online, choose **Workspaces → Join a project**. For GitHub, use your existing sign-in or **Sign in again** in a browser. For Gitea, enter your HTTPS server address and username. Choose **Use new token** to enter an access token in the Windows password prompt. Give it access to your profile and the repositories you need, including write access if you plan to share. Select a project and choose an empty folder. Forgetting an account shortcut leaves your Windows credentials in place.
 
 ### Find and protect artwork
 
@@ -96,11 +102,11 @@ To find a project online, choose **Browse GitHub & Gitea**. For GitHub, use your
 
 ## Work with a team
 
-1. **Project tools → Join project** accepts a trusted GitHub, Gitea or other Git clone address over HTTPS or SSH. Choose an empty destination folder. Set up your Git credentials or SSH key beforehand. Keep passwords and tokens out of the URL.
-2. **Project tools → Enable large files** configures Git LFS for this checkout after review. Install Git LFS first and check that your host supports it. Save the resulting `.gitattributes` to share the rules with teammates.
+1. **Home → Join from a link** accepts a trusted GitHub, Gitea or other Git clone address over HTTPS or SSH. Choose an empty destination folder. Set up your Git credentials or SSH key beforehand. Keep passwords and tokens out of the URL.
+2. Saves automatically check existing large-file rules. The review flags files of 50 MiB or more outside these rules. **Settings → Large file rules** configures common art formats for this checkout after review. Install Git LFS first and check that your host supports it. Save the resulting `.gitattributes` to share the rules with teammates.
 3. In **Changes**, check the files you want, choose **Save version**, describe the change and review the list. Confirm to create a local commit. Your Git name and email must be configured.
 4. **Upload changes** lists the destination and every saved version pending on this branch. Earlier local commits go too. After confirmation, KalaSetu pushes to the same branch name on `origin` and checks the remote tip.
-5. **Check sync** refreshes the incoming and outgoing counts from the server. Until then, counts can reflect the last check. **Pull updates** previews incoming versions. Save or move local changes first.
+5. **Check for updates** refreshes the incoming and outgoing counts from the server. Until then, counts can reflect the last check. **Pull updates** previews incoming versions. Save or move local changes first.
 6. If both sides have saved changes, choose **Compare versions**. For each competing edit, preview or export copies, then choose **Use my file** or **Use team file**. Each choice keeps the entire file. **Combine locally** creates a version with both histories. Review it before sharing. Complex conflicts may require help in Git.
 
 **Working offline?** Save versions locally and share when connected. After an interrupted share, reopen the project and check sync. KalaSetu checks whether the server received the version. If it's still outgoing, review and share again. Uploads never restart on their own.

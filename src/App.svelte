@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { invoke, Channel } from "@tauri-apps/api/core";
+  import { invoke, report } from "./activity";
+  import { Channel } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import {
     FolderOpen,
@@ -21,21 +22,28 @@
     CloudUpload,
     HardDrive,
     Save,
-    FolderDown,
     Lock,
-    Clock3,
-    Users,
-    Building2,
     ChevronDown,
   } from "@lucide/svelte";
-  import RecentProjects from "./RecentProjects.svelte";
   import Preview from "./Preview.svelte";
   import Accounts from "./Accounts.svelte";
   import Studio from "./Studio.svelte";
   import logo from "../assets/kalasetu.svg";
   import brand from "../assets/tplusplus.png";
   import Welcome from "./Welcome.svelte";
-  import ThemePicker from "./ThemePicker.svelte";
+  import Preferences from "./Settings.svelte";
+  import Console from "./Console.svelte";
+  import { Settings, House } from "@lucide/svelte";
+  let prefs: Preferences;
+  let joinedSpace = "";
+  function home() {
+    if (busy || assetBusy) return;
+    generation++;
+    project = null;
+    selection = filter = notice = error = url = message = lockPath = "";
+    picked = [];
+    report("Return to home", true);
+  }
   import DialogHeading from "./DialogHeading.svelte";
   const actionIcons = {
     save: Save,
@@ -116,10 +124,7 @@
   let discardPaths: string[] = [];
   let skipped = 0;
   let expert = localStorage.getItem("kalasetu.expert") === "true";
-  function toggleExpert() {
-    expert = !expert;
-    localStorage.setItem("kalasetu.expert", String(expert));
-  }
+
   function revert(files: Entry[]) {
     discardPaths = files.filter(canRevert).map((f) => f.path);
     skipped = files.length - discardPaths.length;
@@ -138,8 +143,8 @@
   }
   function joinFromBrowser(link: string, account: Account, workspace: string) {
     if (busy || assetBusy) return;
-    url = link;
     start("join");
+    url = link;
     cloneSource = { url: link, account, workspace };
     execute();
   }
@@ -175,7 +180,7 @@
   let review: { title: string; detail: string; items: string[] } | null = null;
   let picked: string[] = [];
   let recent: string[] = [];
-  let switcher: HTMLDialogElement;
+
   async function loadRecent() {
     recent = await invoke<string[]>("recent");
   }
@@ -187,7 +192,6 @@
     }
   }
   function openRecent(root = "", workspace = "") {
-    switcher.close();
     scan(true, root, false, false, workspace);
   }
   let grid = false,
@@ -202,9 +206,11 @@
   $: pickedSet = new Set(picked);
   $: allPicked = changes.length > 0 && picked.length === changes.length;
   function toggleAll() {
+    report("Change selection for all files");
     picked = allPicked ? [] : changes.map((f) => f.path);
   }
   function toggleFile(path: string) {
+    report("Change file selection");
     picked = pickedSet.has(path)
       ? picked.filter((p) => p !== path)
       : [...picked, path];
@@ -221,6 +227,7 @@
       if (project && !document.hidden && !assetBusy && !error)
         scan(false, "", true);
     }, 12000);
+    report("KalaSetu ready");
     const drop = () => scan(true, "", false, true);
     window.addEventListener("project-drop", drop);
     return () => {
@@ -265,7 +272,11 @@
     notice = "";
   function start(next: Action) {
     if (busy || assetBusy) return;
-    if (next === "join") cloneSource = null;
+    report("Open " + next + " dialog");
+    if (next === "join") {
+      cloneSource = null;
+      joinedSpace = "";
+    }
     sharing = next === "share";
     saved = false;
     selecting = sharing && changes.length > 0;
@@ -316,15 +327,22 @@
         });
         if (!result) return;
         project = result;
+        updated = new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
         await loadRecent().catch(() => {});
         lockPath = "";
         generation++;
         url = "";
         navigate("Files");
         notice = "Project downloaded.";
-        await addToSpace(source?.workspace ?? "", result.root);
+        await addToSpace(source?.workspace ?? joinedSpace, result.root);
       } else {
-        notice = await invoke<string>("confirm", { progress: progress() });
+        notice = await invoke<string>("confirm", {
+          action,
+          progress: progress(),
+        });
         if (action === "save" && sharing) {
           saved = true;
           review = null;
@@ -358,6 +376,7 @@
   }
   const prettyDate = (date: string) => timestamp(Date.parse(date) * 1000);
   function navigate(next: string) {
+    report("View " + next);
     tab = next;
     filter = "";
     reset();
@@ -446,7 +465,8 @@
     }
     if (e.ctrlKey && e.key === "o") {
       e.preventDefault();
-      scan(true);
+      if (project) home();
+      else scan(true);
     }
     if (e.key === "F5" || (e.ctrlKey && e.key === "r")) {
       e.preventDefault();
@@ -476,7 +496,19 @@
 </script>
 
 <svelte:window on:keydown={shortcut} on:focus={() => scan(false)} />
+<Preferences
+  bind:this={prefs}
+  bind:expert
+  project={!!project}
+  large={() => start("lfs")}
+  accounts={() => accounts.open()}
+/>
 <Workspaces
+  joinLink={(link, name) => {
+    start("join");
+    url = link;
+    joinedSpace = name;
+  }}
   bind:this={spaces}
   current={project?.root ?? ""}
   {recent}
@@ -618,7 +650,7 @@
         on:click={() => {
           modal.close();
           studio?.load(true);
-        }}>Check sync and compare versions</button
+        }}>Check for updates and compare versions</button
       >
     {/if}
     <div class="actions">
@@ -671,27 +703,6 @@
   </div>
 {/if}
 
-<dialog bind:this={switcher} aria-labelledby="recent-heading">
-  <DialogHeading
-    id="recent-heading"
-    icon={Clock3}
-    close={() => switcher.close()}>Recent projects</DialogHeading
-  >
-  <RecentProjects
-    paths={recent}
-    current={project?.root}
-    disabled={busy || !!assetBusy}
-    open={openRecent}
-    forget={forgetRecent}
-  />
-  <div class="actions">
-    <button on:click={() => switcher.close()}><X size={16} />Cancel</button>
-    <button class="primary" on:click={() => openRecent()}
-      ><FolderOpen size={17} />Open another folder</button
-    >
-  </div>
-</dialog>
-
 {#if !project}
   <Welcome
     {busy}
@@ -700,8 +711,11 @@
     open={openRecent}
     forget={forgetRecent}
     workspaces={() => spaces.open()}
-    accounts={() => accounts.open()}
-    join={() => start("join")}
+    settings={() => prefs.open()}
+    join={() => {
+      url = "";
+      start("join");
+    }}
   />
 {:else}
   <Branches
@@ -716,23 +730,19 @@
     <aside>
       <div class="wordmark"><img src={logo} alt="" />KalaSetu</div>
       <button
-        class="space-link"
-        title="Workspaces · Switch company or connect accounts"
+        class="tab"
+        title="Open, join or switch projects (Ctrl+O)"
         disabled={busy || !!assetBusy}
-        on:click={() => spaces.open()}
-        ><Building2 size={17} /><span>{activeSpace || "Workspaces"}</span
-        ><ChevronDown size={14} /></button
+        on:click={home}><House size={18} />Home</button
       >
-      <button
+      {#if activeSpace}<div class="eyebrow">{activeSpace}</div>{/if}
+      <div
+        style="display:flex;align-items:center;gap:8px;border-radius:12px"
         class="project"
-        title={project.root + " · Switch project"}
-        on:click={() => switcher.showModal()}
-        disabled={busy || !!assetBusy}
+        title={project.root}
       >
-        <FolderGit2 size={20} /><span>{project.name}</span><FolderOpen
-          size={15}
-        />
-      </button>
+        <FolderGit2 size={20} /><span>{project.name}</span>
+      </div>
       <button
         class="branch"
         disabled={busy || !!assetBusy}
@@ -773,43 +783,8 @@
       <button
         class="tab"
         disabled={busy || !!assetBusy}
-        on:click={() => switcher.showModal()}
-        ><Clock3 size={18} />Recent projects</button
+        on:click={() => prefs.open()}><Settings size={18} />Settings</button
       >
-      <details class="settings">
-        <summary>Project tools</summary>
-        <button
-          class="tab"
-          disabled={busy || !!assetBusy}
-          on:click={() => accounts.open()}><Users size={18} />Accounts</button
-        >
-        <button
-          class="tab"
-          title={tips.lfs}
-          disabled={busy}
-          on:click={() => start("lfs")}
-          ><HardDrive size={18} />{labels.lfs}</button
-        >
-        <button
-          class="tab"
-          disabled={busy}
-          title={tips.join}
-          on:click={() => start("join")}
-          ><FolderDown size={18} />{labels.join}</button
-        >
-        <button class="tab" disabled={busy} on:click={() => scan(true)}
-          ><FolderOpen size={18} />Open project</button
-        >
-      </details>
-      <button
-        class="tab expert"
-        role="switch"
-        aria-checked={expert}
-        on:click={toggleExpert}
-        title="Switch between artist-friendly labels and traditional Git terms"
-        >Expert mode<span class="switch"></span></button
-      >
-      <ThemePicker compact />
       <img class="brand" src={brand} alt="TPlusPlus Interactive" />
     </aside>
     <section class="content">
@@ -827,7 +802,7 @@
               ? "Reading project…"
               : error
                 ? "Refresh needed"
-                : "Checked at " + updated}{isHistory &&
+                : "Local scan · " + updated}{isHistory &&
             project.history.length === 80
               ? " · Latest 80 versions"
               : ""}</small
@@ -855,7 +830,10 @@
             placeholder={isHistory ? "Search history" : "Search files"}
             aria-label="Search"
             bind:value={filter}
-            on:input={reset}
+            on:input={() => {
+              reset();
+              report("Filter project view");
+            }}
           /></label
         >
         <button
@@ -1050,6 +1028,7 @@
           </article>
         </div>
       {/if}
+      <Console saveLog={() => prefs.saveLog()} />
     </section>
   </main>
 {/if}

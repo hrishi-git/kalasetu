@@ -18,7 +18,7 @@
 </script>
 
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke } from "./activity";
   import { File, ImageOff, FileMinus2 } from "@lucide/svelte";
   export let path: string;
   export let deleted = false;

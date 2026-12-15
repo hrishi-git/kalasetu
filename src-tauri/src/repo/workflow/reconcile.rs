@@ -16,7 +16,7 @@ pub struct Plan {
 fn index(root: &Path, head: &str, remote: &str, file: &Path) -> Result<Vec<String>> {
     let base = git(root, &["merge-base", "--all", head, remote])?;
     if base.lines().count() != 1 || [head, remote].contains(&base.trim()) {
-        return Err("No simple divergence to resolve. Check sync again.".into());
+        return Err("No simple divergence to resolve. Check for updates again.".into());
     }
     for side in [head, remote] {
         let renames = git(

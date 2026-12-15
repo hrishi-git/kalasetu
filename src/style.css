@@ -376,7 +376,7 @@ aside .brand {
 }
 .content {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   min-width: 0;
   height: 100vh;
 }
@@ -800,4 +800,27 @@ label input:focus-visible {
   button[aria-pressed="true"] {
     outline: 2px solid Highlight;
   }
+}
+:root[data-compact="true"] .workspace {
+  grid-template-columns: 184px minmax(0, 1fr);
+}
+:root[data-compact="true"] .workspace aside {
+  padding: 12px 9px;
+  gap: 2px;
+}
+:root[data-compact="true"] .workspace aside .tab {
+  padding-block: 6px;
+}
+:root[data-compact="true"] header {
+  padding: 8px 14px;
+}
+:root[data-compact="true"] header h2 {
+  font-size: 20px;
+}
+:root[data-compact="true"] .rows .row {
+  padding-block: 5px;
+}
+:root[data-compact="true"] .workspace .preview.small {
+  width: 30px;
+  height: 30px;
 }

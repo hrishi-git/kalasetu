@@ -191,3 +191,38 @@ fn all_changes_across_pages() {
     assert_eq!(fs::read(&copy).unwrap(), b"local");
     assert!(crate::repo::assets::reserve(root, "art [1].txt", "check").is_err());
 }
+#[test]
+fn automatic_large_files_respect_team_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    init(root);
+    fs::write(
+        root.join(".gitattributes"),
+        "*.art filter=lfs diff=lfs merge=lfs -text\n",
+    )
+    .unwrap();
+    fs::write(root.join("hero art.art"), "binary art").unwrap();
+    fs::write(root.join("notes.txt"), "regular").unwrap();
+    let paths = ["hero art.art".to_string(), "notes.txt".to_string()];
+    assert_eq!(
+        super::super::large_file_paths(root, &paths).unwrap(),
+        BTreeSet::from([paths[0].clone()])
+    );
+    if git(root, &["lfs", "version"]).is_ok() {
+        let r = prepare(
+            root,
+            request(
+                root,
+                "save",
+                &[".gitattributes", "hero art.art", "notes.txt"],
+            ),
+        )
+        .unwrap();
+        assert!(r.detail.contains("automatically"));
+        confirm(root, r).unwrap();
+        assert!(git(root, &["show", "HEAD:hero art.art"])
+            .unwrap()
+            .contains("oid sha256:"));
+        assert_eq!(git(root, &["show", "HEAD:notes.txt"]).unwrap(), "regular");
+    }
+}

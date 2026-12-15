@@ -22,7 +22,7 @@ pub struct Page {
     pub more: bool,
 }
 
-fn server(url: &str) -> Result<Url> {
+pub(crate) fn server(url: &str) -> Result<Url> {
     let address = Url::parse(url).map_err(|_| "Enter the full HTTPS server address.")?;
     if address.scheme() != "https"
         || address.host_str().is_none()

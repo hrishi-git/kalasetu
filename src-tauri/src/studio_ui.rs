@@ -266,7 +266,34 @@ pub async fn branch_action(
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
+pub struct WorkspaceSettings {
+    vcs: String,
+    provider: String,
+    server: String,
+}
+impl WorkspaceSettings {
+    fn validate(mut self) -> Result<Self> {
+        if self.vcs != "git" || !matches!(self.provider.as_str(), "github" | "gitea" | "other") {
+            return Err("Unsupported version control system or provider.".into());
+        }
+        if self.provider == "github" {
+            self.server = "https://github.com".into();
+        } else {
+            self.server = accounts::server(&self.server)?
+                .origin()
+                .ascii_serialization();
+            if self.server == "https://github.com" {
+                return Err("Choose GitHub for github.com.".into());
+            }
+        }
+        Ok(self)
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
 pub struct Workspace {
+    #[serde(default)]
+    settings: Option<WorkspaceSettings>,
     name: String,
     projects: Vec<String>,
     accounts: Vec<Account>,
@@ -298,6 +325,7 @@ pub async fn workspace_edit(
     name: String,
     root: Option<String>,
     account: Option<Account>,
+    settings: Option<WorkspaceSettings>,
 ) -> Result<Vec<Workspace>> {
     let _guard = project.2.lock().await;
     let mut all = spaces(&app)?;
@@ -317,7 +345,15 @@ pub async fn workspace_edit(
             return Err("Connect the account first.".into());
         }
     }
-    update_spaces(&mut all, &action, &name, root, account)?;
+    if action == "configure" {
+        let target = all
+            .iter_mut()
+            .find(|w| w.name == name)
+            .ok_or("Select a workspace.")?;
+        target.settings = Some(settings.ok_or("Choose a server.")?.validate()?);
+    } else {
+        update_spaces(&mut all, &action, &name, root, account)?;
+    }
     let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let tmp = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
@@ -410,4 +446,30 @@ fn workspace_membership_is_independent_and_persistent() {
     assert_eq!(restored[0].accounts.len(), 2);
     assert_eq!(restored[0].projects, ["Art"]);
     assert!(restored[1].accounts.is_empty() && restored[1].projects.is_empty());
+}
+#[test]
+fn workspace_settings_upgrade_and_validate() {
+    let saved: Workspace =
+        serde_json::from_str(r#"{"name":"Team","projects":["art"],"accounts":[]}"#).unwrap();
+    assert!(saved.settings.is_none());
+    let setup = |url: &str| {
+        WorkspaceSettings {
+            vcs: "git".into(),
+            provider: "gitea".into(),
+            server: url.into(),
+        }
+        .validate()
+    };
+    assert_eq!(
+        setup("https://Studio.example:8443/").unwrap().server,
+        "https://studio.example:8443"
+    );
+    for bad in [
+        "http://studio.example",
+        "https://token@studio.example",
+        "https://studio.example/path",
+        "https://github.com",
+    ] {
+        assert!(setup(bad).is_err());
+    }
 }

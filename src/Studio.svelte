@@ -1,6 +1,6 @@
 <script lang="ts">
   import DialogHeading from "./DialogHeading.svelte";
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke } from "./activity";
   import {
     ArrowDown,
     ArrowUp,
@@ -206,8 +206,10 @@
       on:click={() => load(true)}
     >
       {#if checking}<RefreshCw size={15} class="spin" />Checking…
-      {:else if state?.online}<Cloud size={16} />{expert ? "Fetch" : "Checked"}
-      {:else}<CloudOff size={16} />{expert ? "Fetch" : "Check sync"}{/if}
+      {:else if state?.online}<Cloud size={16} />{expert
+          ? "Fetch"
+          : "Check for updates"}
+      {:else}<CloudOff size={16} />{expert ? "Fetch" : "Check for updates"}{/if}
     </button>
     <div class="summary" role="status">
       {#if state?.incoming != null && state.outgoing != null}
@@ -222,9 +224,11 @@
               : "versions"} to upload</span
           >{/if}
         {#if !state.incoming && !state.outgoing}<span
-            ><Check size={15} />Saved versions match the server</span
+            ><Check size={15} />{state.online
+              ? "Saved versions match the server"
+              : "No differences at last check"}</span
           >{/if}
-        {#if !state.online}<small>Last known · check for updates</small>{/if}
+        {#if !state.online}<small>Last known server status</small>{/if}
       {:else if !checking && !warning}<span
           >Check the server to see what’s changed</span
         >{/if}
@@ -296,8 +300,8 @@
   {:else if view === "locks"}
     <p>
       When KalaSetu detects edits to a tracked image, scene, model or audio
-      file, it can request a Git LFS lock. Availability depends on your server.
-      Another artist may already be editing when the request arrives.
+      file, it can reserve the file for you. Availability depends on your
+      server. Another artist may already be editing when the request arrives.
     </p>
     <p>
       Automatic reservations are released once the changes are verified on the

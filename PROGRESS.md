@@ -1,5 +1,13 @@
 # KalaSetu progress
 
+## 2026-12-15 · v0.6.0 Windows preview
+
+- Home now holds project opening, joining, recent projects and workspaces. Each workspace can save its own Git hosting provider and HTTPS server. Older workspace files remain readable. Git is the only available engine. Other Git hosts use a clone link.
+- Settings groups themes, Expert mode, Compact mode and console preferences. Check for updates refreshes server information. The local scan time is separate. Project saves check file attributes automatically. The 50 MiB warning is advisory. New tracking rules still require review and Git LFS must be installed for tracked assets.
+- The bottom console resizes and collapses. Optional session logging writes operation names, outcomes and selected UI actions to a new file. Logs omit arguments, typed values and raw errors. They are diagnostic summaries, not a complete audit trail.
+- Passed the frontend check, three Node tests, 24 default Rust tests, public clone and loopback reservation tests. Verified Home, configured Gitea sign-in form, Settings, compact rows, verbose console and the default-off log dialog on Windows with a disposable project. Authenticated server tests were skipped.
+- Next manual test on Windows — create two disposable workspaces with different servers. Restart and verify each account form. Choose a fresh .log file, drag the console handle, switch detail levels, stop recording and confirm later navigation adds no lines. Verify timestamps and absence of private values.
+
 ## 2026-12-15 · v0.5.1 Windows preview
 
 - Replaced the mixed welcome actions with four matching icon buttons, a searchable recent-project panel and a drag-and-drop hint. Pearl is the default. Midnight and TPlusPlus use dark surfaces. The theme picker in the welcome header and project sidebar remembers the selection locally.
