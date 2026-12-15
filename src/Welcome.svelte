@@ -11,6 +11,7 @@
     X,
   } from "@lucide/svelte";
   import RecentProjects from "./RecentProjects.svelte";
+  import bridge from "../assets/bridge.png";
   import logo from "../assets/kalasetu.svg";
   import brand from "../assets/tplusplus.png";
   export let recent: string[];
@@ -65,6 +66,11 @@
             ><Building2 />Workspaces<ChevronRight size={18} /></button
           >
         </div>
+        <img
+          class="bridge"
+          src={bridge}
+          alt="An artist painting on a red bridge over a sunlit lotus pond"
+        />
       </section>
       <section class="recent" aria-labelledby="home-recent">
         <h2 id="home-recent">Recent projects</h2>
@@ -92,35 +98,13 @@
             >
             <p>Open a folder or join a project to find it here next time.</p>
           </div>{/if}
-        {#if recent.length < 3}
-          <svg
-            class="bridge"
-            aria-hidden="true"
-            viewBox="0 0 500 140"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            <circle cx="352" cy="70" r="50" fill="var(--glow)" stroke="none" />
-            <path d="M-5 88Q200 -12 505 86 M-5 95Q200 -5 505 93" />
-            {#each Array(34) as _, i}
-              {@const t = i / 34}
-              {@const a = -5 + 410 * t + 100 * t * t}
-              {@const b = 88 - 200 * t + 198 * t * t}
-              <path d={"M" + a + " " + b + "v7"} />
-            {/each}
-            <path
-              d="M0 117Q50 37 102 113 Q150 -2 218 111 Q280 -4 346 109 Q410 28 479 112 L510 99 M-5 119Q50 105 130 117 T320 117 T510 112 M75 129Q150 124 234 129 T410 126"
-            />
-          </svg>
-        {/if}
       </section>
     </div>
     <footer>
       <img src={brand} alt="TPlusPlus Interactive" class="brand" /><span
         ><FolderInput size={16} />Drop a project folder here or press
         <kbd>Ctrl + O</kbd></span
-      ><small>v0.6.0</small>
+      ><small>v0.6.1</small>
     </footer>
   </div>
 </main>
@@ -280,21 +264,21 @@
     color: var(--ink);
   }
   .bridge {
-    position: absolute;
-    bottom: 2%;
-    left: 3%;
-    width: 94%;
-    max-height: 34%;
-    color: var(--gold);
-    opacity: 0.39;
-    z-index: -1;
+    display: block;
+    width: 100%;
+    aspect-ratio: 3/1;
+    object-fit: cover;
+    border-radius: 20px;
+    margin-top: 22px;
+    border: 1px solid var(--rim);
+    box-shadow: 0 6px 15px var(--shade);
   }
   .first {
     display: grid;
     justify-items: center;
     text-align: center;
     gap: 9px;
-    padding: 16px 5% 85px;
+    padding: 36px 5%;
   }
   .first :global(svg) {
     color: var(--gold);

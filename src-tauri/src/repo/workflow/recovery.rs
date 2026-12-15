@@ -108,6 +108,7 @@ pub(super) fn review(root: &Path, s: &Snapshot, req: Request) -> Result<Review> 
     Ok(Review {
         title: format!("Undo local changes to {target}?"),
         detail: detail.join(" "),
+        untracked_assets: vec![],
         items: req.paths.clone(),
         paths: req.paths.clone(),
         fingerprint: serde_json::to_string(&hashes).map_err(|e| e.to_string())?,

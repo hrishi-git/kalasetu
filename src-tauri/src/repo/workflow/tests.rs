@@ -71,6 +71,13 @@ fn local_roundtrip() {
     let review = prepare(&a, request(&a, "share", &[])).unwrap();
     assert_eq!(review.items.len(), 2);
     confirm(&a, review).unwrap();
+    assert!(prepare(&b, request(&b, "share", &[]))
+        .unwrap_err()
+        .contains("Pull updates before uploading."));
+    assert_eq!(
+        git(&b, &["rev-parse", "origin/main"]).unwrap(),
+        git(&remote, &["rev-parse", "main"]).unwrap()
+    );
     fs::write(b.join("other"), "local").unwrap();
     assert!(do_it(&b, "update", &[]).is_err());
     fs::remove_file(b.join("other")).unwrap();
@@ -219,10 +226,41 @@ fn automatic_large_files_respect_team_rules() {
         )
         .unwrap();
         assert!(r.detail.contains("automatically"));
+        assert!(r.untracked_assets.is_empty());
         confirm(root, r).unwrap();
         assert!(git(root, &["show", "HEAD:hero art.art"])
             .unwrap()
             .contains("oid sha256:"));
         assert_eq!(git(root, &["show", "HEAD:notes.txt"]).unwrap(), "regular");
+    }
+}
+#[test]
+fn review_flags_small_art_until_lfs_is_enabled() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    init(root);
+    fs::write(root.join("portrait.PSD"), "art").unwrap();
+    fs::write(root.join("notes.txt"), "notes").unwrap();
+    let req = request(root, "save", &["portrait.PSD", "notes.txt"]);
+    assert_eq!(
+        prepare(root, req.clone()).unwrap().untracked_assets,
+        ["portrait.PSD"]
+    );
+    assert!(!root.join(".gitattributes").exists());
+    if git(root, &["lfs", "version"]).is_ok() {
+        let setup = prepare(root, request(root, "lfs", &["portrait.PSD"])).unwrap();
+        assert_eq!(setup.items, ["*.PSD"]);
+        confirm(root, setup).unwrap();
+        assert!(prepare(root, req.clone())
+            .unwrap_err()
+            .contains(".gitattributes"));
+        let mut resumed = req;
+        resumed.paths.push(".gitattributes".into());
+        let review = prepare(root, resumed).unwrap();
+        assert!(review.untracked_assets.is_empty());
+        confirm(root, review).unwrap();
+        assert!(git(root, &["show", "HEAD:portrait.PSD"])
+            .unwrap()
+            .contains("oid sha256:"));
     }
 }

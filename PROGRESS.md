@@ -1,5 +1,13 @@
 # KalaSetu progress
 
+## 2026-12-15 · v0.6.1 Windows preview
+
+- Added the panoramic bridge painting to Home alongside the recent-project list. The image stays visible with five recent projects.
+- Upload review checks the fetched branch tip against the advertised version, checks ancestry and revalidates before push. A behind branch offers a reviewed pull. Divergent versions require comparison. Upload never silently merges or overwrites the working tree.
+- Uncovered common art formats and files of at least 50 MiB prompt for Git LFS before commit. The optional setup reviews extension rules and resumes the original save review with .gitattributes included. Custom rules may be needed for unusual names or nested overrides.
+- Passed the frontend check, three Node tests and 25 default Rust tests including the behind-branch check and small uppercase PSD setup and commit. Four optional tests skipped.
+- Next manual check — in two disposable clones, publish a change from one after opening the upload review on the other. Confirm the stale upload stops. Then review an untracked PSD in the second clone, enable its rule and verify the description and selections before committing.
+
 ## 2026-12-15 · v0.6.0 Windows preview
 
 - Home now holds project opening, joining, recent projects and workspaces. Each workspace can save its own Git hosting provider and HTTPS server. Older workspace files remain readable. Git is the only available engine. Other Git hosts use a clone link.

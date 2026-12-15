@@ -7,7 +7,7 @@
 
 KalaSetu brings together *kala* (art) and *setu* (bridge). We're building a desktop client that lets artists and developers work in the same Git project, each using tools they know.
 
-**v0.6.0 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
+**v0.6.1 · Windows desktop preview** — Browse your projects, save offline, compare competing edits and share a version when you're ready. This build writes real Git commits and can publish to a remote. Try it on a test project first.
 
 ## Get started
 
@@ -40,7 +40,7 @@ The project console shows important events. Choose **Verbose** to include backgr
 
 ## Workspace toolbar
 
-**Pull updates** brings in reviewed changes from your team. **Upload changes** sends saved versions to the server after review. It does not download team changes. Both stay in the top toolbar on Changes, Files and History. Use **Check for updates** to refresh counts without changing local files. **2 local versions to upload** means two commits are saved on this computer and waiting to be sent. **1 team version to download** means the server has work you can pull. **Last known** identifies cached information. Unsaved changes have their own count in the sidebar.
+**Pull updates** brings in reviewed changes from your team. **Upload changes** checks the team branch before review and again before publishing. If the team has newer work, review and pull it first. If both sides have new versions, use **Compare versions** to combine the work, then review the upload again. Both stay in the top toolbar on Changes, Files and History. Use **Check for updates** to refresh counts without changing local files. **2 local versions to upload** means two commits are saved on this computer and waiting to be sent. **1 team version to download** means the server has work you can pull. **Last known** identifies cached information. Unsaved changes have their own count in the sidebar.
 
 Hover over a command to see its Git term. Turn on **Expert mode** in Settings to use Git labels directly. KalaSetu remembers this choice on this computer. Both modes have the same review steps.
 
@@ -103,7 +103,7 @@ To find a project online, choose **Workspaces → Join a project**. For GitHub, 
 ## Work with a team
 
 1. **Home → Join from a link** accepts a trusted GitHub, Gitea or other Git clone address over HTTPS or SSH. Choose an empty destination folder. Set up your Git credentials or SSH key beforehand. Keep passwords and tokens out of the URL.
-2. Saves automatically check existing large-file rules. The review flags files of 50 MiB or more outside these rules. **Settings → Large file rules** configures common art formats for this checkout after review. Install Git LFS first and check that your host supports it. Save the resulting `.gitattributes` to share the rules with teammates.
+2. Saves automatically check existing large-file rules. For PSD, BLEND, FBX, EXR, UASSET, UMAP and files of 50 MiB or more outside these rules, choose **Review LFS rules** or **Save without LFS**. Confirming the proposed file types returns you to the save review with the new rules selected. File names without a simple extension may need a custom rule. **Settings → Large file rules** configures common art formats for this checkout after review. Install Git LFS first and check that your host supports it. Save the resulting `.gitattributes` to share the rules with teammates.
 3. In **Changes**, check the files you want, choose **Save version**, describe the change and review the list. Confirm to create a local commit. Your Git name and email must be configured.
 4. **Upload changes** lists the destination and every saved version pending on this branch. Earlier local commits go too. After confirmation, KalaSetu pushes to the same branch name on `origin` and checks the remote tip.
 5. **Check for updates** refreshes the incoming and outgoing counts from the server. Until then, counts can reflect the last check. **Pull updates** previews incoming versions. Save or move local changes first.

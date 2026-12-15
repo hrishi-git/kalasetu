@@ -21,6 +21,7 @@ pub struct Review {
     pub title: String,
     pub detail: String,
     pub items: Vec<String>,
+    pub untracked_assets: Vec<String>,
     #[serde(skip)]
     request: Request,
     #[serde(skip)]
@@ -174,18 +175,21 @@ fn draft(root: &Path, s: &Snapshot, req: &Request) -> Result<Review> {
         git(root,&["lfs","version"]).map_err(|_|"This project needs the large file component. Install Git LFS with Git for Windows and retry.")?;
         detail.push_str(" · Large file storage will be used automatically.");
     }
-    let oversized = s
+    let formats = patterns();
+    let untracked_assets = s
         .files
         .iter()
         .filter(|f| {
-            f.size.unwrap_or(0) >= 50 * 1024 * 1024
+            f.status != "Deleted"
                 && paths.binary_search(&f.path).is_ok()
                 && !tracked.contains(&f.path)
+                && (f.size.unwrap_or(0) >= 50 * 1024 * 1024
+                    || formats
+                        .iter()
+                        .any(|pattern| f.path.to_ascii_lowercase().ends_with(&pattern[1..])))
         })
-        .count();
-    if oversized > 0 {
-        detail.push_str(&format!(" · {oversized} file(s) of 50 MiB or more will use regular storage. Your server may reject them. Check Settings → Large file rules before saving."));
-    }
+        .map(|f| f.path.clone())
+        .collect();
     let fingerprint = add(root, &paths, Some(&index), !tracked.is_empty())?;
     let changed = run(
         root,
@@ -206,6 +210,7 @@ fn draft(root: &Path, s: &Snapshot, req: &Request) -> Result<Review> {
     Ok(Review {
         title: "Save on this computer?".into(),
         detail,
+        untracked_assets,
         items,
         request: req.clone(),
         paths,
@@ -265,10 +270,23 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
         if root.join(".gitattributes").is_symlink() {
             return Err("Check the .gitattributes link in Git before proceeding.".into());
         }
+        let items = if req.paths.is_empty() {
+            patterns()
+        } else {
+            let mut rules = BTreeSet::new();
+            for path in &req.paths {
+                if s.files.binary_search_by(|f| f.path.cmp(path)).is_err() {
+                    return Err(STALE.into());
+                }
+                let ext=Path::new(path).extension().and_then(|v|v.to_str()).filter(|v|!v.is_empty() && v.len()<=32 && v.bytes().all(|b|b.is_ascii_alphanumeric() || b==b'_' || b==b'-')).ok_or("This filename needs a custom tracking rule. Configure it in Git before saving.")?;
+                rules.insert(format!("*.{ext}"));
+            }
+            rules.into_iter().collect()
+        };
         return Ok(Review{
-            title:"Enable large files?".into(),
+            title:"Enable large file storage (Git LFS)?".into(),
             detail:"Sets up this computer for the file types below and adds shared rules to .gitattributes. Save that file to share the rules. Existing history stays unchanged.".into(),
-            items:patterns(),paths:vec![],
+            items,untracked_assets:vec![],paths:vec![],
             fingerprint:git(root,&["ls-files","-s","--",".gitattributes"])?,
             request:req
         });
@@ -304,6 +322,9 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
                 &reference,
             ],
         )?;
+        if git(root, &["rev-parse", "--verify", "FETCH_HEAD"])?.trim() != remote {
+            return Err("The server changed during the check. Review updates again.".into());
+        }
         let (old, new) = if share {
             (&remote, &req.head)
         } else {
@@ -314,7 +335,7 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
                 return Err("You and the team both saved changes. Check for updates, then choose Compare versions.".into());
             }
             return Err(if share {
-                "Get the team's updates before sharing."
+                "The team has newer versions. Pull updates before uploading."
             } else {
                 "Your saved versions are ahead. Upload them when you’re ready."
             }
@@ -354,12 +375,15 @@ pub fn prepare(root: &Path, req: Request) -> Result<Review> {
             s.branch,
             if remote.is_empty() {
                 " · New remote branch"
+            } else if share {
+                " · All team versions are included locally"
             } else {
                 ""
             }
         ),
         items,
         request: req,
+        untracked_assets: vec![],
         fingerprint: remote,
         paths: vec![],
     })

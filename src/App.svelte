@@ -177,7 +177,14 @@
       };
   let modal: HTMLDialogElement;
   let action: Action = "save";
-  let review: { title: string; detail: string; items: string[] } | null = null;
+  let rulePaths: string[] = [];
+  let resumeUpload = false;
+  let review: {
+    untracked_assets: string[];
+    title: string;
+    detail: string;
+    items: string[];
+  } | null = null;
   let picked: string[] = [];
   let recent: string[] = [];
 
@@ -270,7 +277,9 @@
     url = "",
     problem = "",
     notice = "";
-  function start(next: Action) {
+  function start(next: Action, assets: string[] = []) {
+    resumeUpload = assets.length > 0 && sharing;
+    rulePaths = assets;
     if (busy || assetBusy) return;
     report("Open " + next + " dialog");
     if (next === "join") {
@@ -302,7 +311,12 @@
           action,
           branch: project.branch,
           head: project.history[0]?.id ?? "",
-          paths: action === "discard" ? discardPaths : picked,
+          paths:
+            action === "discard"
+              ? discardPaths
+              : action === "lfs"
+                ? rulePaths
+                : picked,
           message,
         },
       });
@@ -343,6 +357,23 @@
           action,
           progress: progress(),
         });
+        if (action === "lfs" && rulePaths.length) {
+          project = await invoke<Project>("refresh");
+          generation++;
+          if (
+            project.files.some(
+              (f) => f.path === ".gitattributes" && f.status !== "Unchanged",
+            ) &&
+            !picked.includes(".gitattributes")
+          )
+            picked = [...picked, ".gitattributes"];
+          action = "save";
+          sharing = resumeUpload;
+          review = null;
+          busy = false;
+          await prepare();
+          return;
+        }
         if (action === "save" && sharing) {
           saved = true;
           review = null;
@@ -358,7 +389,7 @@
         }
         if (action === "save") navigate("Changes");
       }
-      if (action !== "discard") {
+      if (action !== "discard" && action !== "lfs") {
         message = "";
         picked = [];
       }
@@ -550,9 +581,13 @@
       <RefreshCw class="spin" size={18} />
       {action === "join"
         ? "Choose an empty folder and wait for the download…"
-        : review
-          ? "Applying your changes…"
-          : "Checking the project…"}
+        : action === "share"
+          ? review
+            ? "Rechecking the server and uploading…"
+            : "Checking for team updates before uploading…"
+          : review
+            ? "Applying your changes…"
+            : "Checking the project…"}
     </p>
     <progress
       aria-label="Transfer progress"
@@ -565,6 +600,26 @@
   {:else}
     {#if review}
       <p>{review.detail}</p>
+      {#if action === "save" && review.untracked_assets.length}
+        <div class="saved" role="alert">
+          <strong>Enable large file storage (Git LFS) before saving?</strong>
+          <p>
+            {review.untracked_assets[0]}{review.untracked_assets.length > 1
+              ? " and " + (review.untracked_assets.length - 1) + " more"
+              : ""} will use regular Git storage. This can make downloads slower or
+            cause the server to reject the upload.
+          </p>
+          <button
+            class="secondary"
+            on:click={() => {
+              if (review) {
+                modal.close();
+                start("lfs", review.untracked_assets);
+              }
+            }}><HardDrive size={16} />Review LFS rules</button
+          >
+        </div>
+      {/if}
       {#if action === "discard" && skipped}<p class="saved">
           {skipped} ineligible {skipped === 1 ? "file stays" : "files stay"} untouched.
           New and staged files are protected.
@@ -645,13 +700,20 @@
     {/if}
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     {#if problem && (action === "share" || action === "update")}
-      <button
-        class="secondary"
-        on:click={() => {
-          modal.close();
-          studio?.load(true);
-        }}>Check for updates and compare versions</button
-      >
+      {#if action === "share" && problem.includes("Pull updates before uploading.")}<button
+          class="secondary"
+          on:click={() => {
+            modal.close();
+            start("update");
+          }}>Review team updates</button
+        >{:else}
+        <button
+          class="secondary"
+          on:click={() => {
+            modal.close();
+            studio?.load(true);
+          }}>Check for updates and compare versions</button
+        >{/if}
     {/if}
     <div class="actions">
       <button on:click={() => modal.close()}><X size={16} />Cancel</button>
@@ -668,12 +730,16 @@
           class:reverting={action === "discard"}
           title={tips[action]}
           on:click={execute}
-          ><svelte:component this={actionIcons[action]} size={16} />{sharing &&
-          action === "save"
+          ><svelte:component this={actionIcons[action]} size={16} />{review
+            .untracked_assets.length
             ? expert
-              ? "Commit and review push"
-              : "Save and review upload"
-            : labels[action]}</button
+              ? "Commit without LFS"
+              : "Save without LFS"
+            : sharing && action === "save"
+              ? expert
+                ? "Commit and review push"
+                : "Save and review upload"
+              : labels[action]}</button
         >
       {:else if action === "join"}<button
           class="primary"
